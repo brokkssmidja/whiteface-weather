@@ -135,7 +135,7 @@ function showRow(row){
 }
 function pickRow(vbX){
  if(!hourRows.length)return null;
- const side=vbX<xOf(range().now,range())?'measured':'forecast';
+ const rg=windRange(),side=vbX<xOf(rg.now,rg)?'measured':'forecast';
  let pool=hourRows.filter(r=>r.kind===side);if(!pool.length)pool=hourRows;
  let best=pool[0],bd=Math.abs(pool[0].x-vbX);
  pool.forEach(r=>{const d=Math.abs(r.x-vbX);if(d<bd){best=r;bd=d;}});
@@ -150,18 +150,37 @@ function showAt(clientX){
 // Arrows point downwind. The letter under each arrow is the direction the wind comes from.
 function dirRibbon(obs,fc,rg,x){
  // Chips are ~14px wide, so arrows stay at least minGap apart. A letter is drawn only when it clears the previous one.
- const minGap=18,maxGap=rg.mode==='48h'?50:36;
+ // In the 2-day window the measured side is narrow, so a 3-letter name (SSW, WSW) needs the arrow itself
+ // dropped until the label has room. Otherwise "SSW" and "W" paint as one word.
+ const minGap=18,maxGap=rg.mode==='2d'?44:rg.mode==='48h'?50:36,zoom=rg.mode==='2d';
+ const labW=name=>name.length*8+4;
+ const labBox=(xx,name)=>{
+  const w=labW(name);let x0=xx-w/2;
+  if(x0<22)x0=22;if(x0+w>W-2)x0=W-2-w;
+  return {x0,w};
+ };
  const xm=t=>x(Math.min(t,rg.now)),xf=t=>x(Math.max(t,rg.now));
  const raw=hourDirs(obs,rg.t0,rg.now).map(p=>({p,xx:xm(p.t)}))
   .concat((fc||[]).filter(p=>ok(p.d)&&p.t>=rg.now-HOUR&&p.t<=rg.t1+HOUR).map(p=>({p,xx:xf(p.t)})));
  raw.sort((a,b)=>a.xx-b.xx||a.p.t-b.p.t);
  const kept=[];
+ let lastRight=-1e9;
  raw.forEach(it=>{
   if(it.xx<L+10||it.xx>W-R-10)return;
-  if(!kept.length){kept.push(it);return;}
+  const name=fromName(it.p.d);
+  if(!kept.length){
+   if(zoom){const box=labBox(it.xx,name);it.box=box;lastRight=box.x0+box.w;}
+   kept.push(it);return;
+  }
   const prev=kept[kept.length-1],gap=it.xx-prev.xx;
   if(gap<minGap)return;
-  if(fromName(it.p.d)!==fromName(prev.p.d)||gap>=maxGap)kept.push(it);
+  if(name===fromName(prev.p.d)&&gap<maxGap)return;
+  if(zoom){
+   const box=labBox(it.xx,name);
+   if(box.x0<lastRight+4)return;
+   it.box=box;lastRight=box.x0+box.w;
+  }
+  kept.push(it);
  });
  if(!kept.length)return '';
  const xn=x(rg.now);
@@ -175,6 +194,10 @@ function dirRibbon(obs,fc,rg,x){
   const col=spd>=58?'#ff6b6b':spd>=45?'#ff9f43':spd>=30?'#ffd166':'#f4f8ff';
   const whenTxt=new Date(it.p.t).toLocaleString('en-US',{timeZone:TZ,weekday:'short',hour:'numeric'});
   s+=`<g transform="translate(${it.xx.toFixed(1)},${H+12})"><title>From ${name}, blowing toward ${to} · ${whenTxt}. Arrow points downwind.</title><circle r="6.6" fill="#0b3d5c"/><g transform="rotate(${rot.toFixed(0)})"><path d="M0,-5.6 L3.05,2.9 L0,1.05 L-3.05,2.9 Z" fill="${col}"/></g></g>`;
+  if(it.box){
+   s+=`<text x="${it.box.x0.toFixed(1)}" y="${H+28}" fill="${col}" font-size="8" font-weight="700" text-anchor="start">${name}</text>`;
+   return;
+  }
   const labGap=name.length>=3?22:16;
   if(it.xx-lastLabX>=labGap){
    const anc=it.xx<L+16?'start':it.xx>W-R-16?'end':'middle';
@@ -185,16 +208,19 @@ function dirRibbon(obs,fc,rg,x){
  return s;
 }
 
-// Shared time axis for every multi-day series on the page.
+// Shared time axis for the temperature chart (and anything else still on it).
 // Week view is piecewise: the last 24 h (PAST of the width) is stretched
 // about 3× versus the following forecast days, so a phone can still show
 // the measured trace and the week on one line. 48 h view is linear.
-// Fixed gutters, wide enough for the widest tick ("100" on the left, "100%" on the right)
-// so both charts share one plot box. Time maps to the same viewBox x, and the SVGs
-// are the same CSS width, so "now" is the same screen x at every viewport.
+// The wind chart has its own window: 8 day uses this week scale, 2 day is a
+// linear close-up (12 h measured, 36 h of forecast) and does not move the
+// temperature chart. Fixed gutters, wide enough for the widest tick ("100"
+// on the left, "100%" on the right) so the charts share one plot box.
 const W=400,H=196,T=16,B=40,L=38,R=46,PAST=0.38;
 let mode='week',fcEnd=0,synced=0;
 try{const s=localStorage.getItem('wfw-span');if(s==='48h'||s==='week')mode=s;}catch(e){}
+let wspan='8d';
+try{const s=localStorage.getItem('wfw-wspan');if(s==='2d'||s==='8d')wspan=s;}catch(e){}
 function syncNow(){synced=Math.floor(Date.now()/60000)*60000;return synced;}
 function setForecastEnd(t){if(t>0&&isFinite(t)){fcEnd=t;syncChrome();}}
 function range(){
@@ -203,6 +229,12 @@ function range(){
  const t1=fcEnd>now+36*HOUR?fcEnd:now+7*DAY;
  return{t0:now-24*HOUR,t1,now,mode};
 }
+function windRange(){
+ const now=synced||syncNow();
+ if(wspan==='2d')return{t0:now-12*HOUR,t1:now+36*HOUR,now,mode:'2d'};
+ const t1=fcEnd>now+36*HOUR?fcEnd:now+7*DAY;
+ return{t0:now-24*HOUR,t1,now,mode:'week'};
+}
 function stretch(rg){
  rg=rg||range();if(rg.mode!=='week')return 1;
  const pastH=(rg.now-rg.t0)/HOUR,futH=(rg.t1-rg.now)/HOUR,linear=pastH/(pastH+futH);
@@ -210,7 +242,7 @@ function stretch(rg){
 }
 function xOf(t,rg){
  const plot=W-L-R;
- if(rg.mode==='48h'){const u=(t-rg.t0)/(rg.t1-rg.t0||1);return L+Math.min(1,Math.max(0,u))*plot;}
+ if(rg.mode==='48h'||rg.mode==='2d'){const u=(t-rg.t0)/(rg.t1-rg.t0||1);return L+Math.min(1,Math.max(0,u))*plot;}
  if(t<=rg.now){const u=(t-rg.t0)/(rg.now-rg.t0||1);return L+Math.min(1,Math.max(0,u))*plot*PAST;}
  const u=(t-rg.now)/(rg.t1-rg.now||1);return L+plot*PAST+Math.min(1,Math.max(0,u))*plot*(1-PAST);
 }
@@ -235,7 +267,7 @@ function grid(rg){
  const yb=H-B,xn=xOf(rg.now,rg);let s='';
  ticks(rg).forEach(tk=>{
   const xx=xOf(tk.t,rg);if(xx<L-1||xx>W-R+1||Math.abs(xx-xn)<3)return;
-  const midnight=tk.hh===0,show=rg.mode==='48h'?tk.hh%6===0:tk.t<rg.now?tk.hh%6===0:midnight||tk.hh===12;
+  const midnight=tk.hh===0,show=rg.mode==='2d'?tk.hh%3===0:rg.mode==='48h'?tk.hh%6===0:tk.t<rg.now?tk.hh%6===0:midnight||tk.hh===12;
   if(!show)return;
   s+=`<line x1="${xx.toFixed(1)}" x2="${xx.toFixed(1)}" y1="${T}" y2="${yb}" stroke="${midnight?'#ffffff55':'#ffffff1c'}" ${midnight?'stroke-dasharray="2 3"':''}/>`;
  });
@@ -251,16 +283,17 @@ function front(rg){
  if(rg.mode==='week')s+=pill(xn,yb+14,Math.round(stretch(rg))+'×','#fff',8);
  // time labels — skip any that would collide, and anything sitting on "now"
  let last=-1e9;
- const labs=[];
+ const labs=[],gap=rg.mode==='2d'?17:26,nowClear=rg.mode==='2d'?11:18,edge=rg.mode==='2d'?8:14;
  ticks(rg).forEach(tk=>{
   const inPast=tk.t<rg.now-HOUR/2;
   let text=null;
-  if(rg.mode==='48h'){if(tk.hh%6===0)text=tk.hh===0?wdOf(tk.t):clk(tk.hh);}
+  if(rg.mode==='2d'){if(tk.hh%3===0)text=tk.hh===0?wdOf(tk.t):clk(tk.hh);}
+  else if(rg.mode==='48h'){if(tk.hh%6===0)text=tk.hh===0?wdOf(tk.t):clk(tk.hh);}
   else if(inPast){if(tk.hh%6===0)text=tk.hh===0?wdOf(tk.t):clk(tk.hh);}
   else if(tk.hh===0)text=wdOf(tk.t);
   if(!text)return;
   const xx=xOf(tk.t,rg);
-  if(xx<L+14||xx>W-R-14||Math.abs(xx-xn)<18||xx-last<26)return;
+  if(xx<L+edge||xx>W-R-edge||Math.abs(xx-xn)<nowClear||xx-last<gap)return;
   last=xx;labs.push({xx,text,strong:tk.hh===0});
  });
  // left edge: name the start of the axis when the first tick is inset
@@ -285,7 +318,22 @@ function syncChrome(){
  });
  const note=$('scalenote');if(!note)return;
  if(mode==='48h')note.textContent='Close-up, one even scale: 24 hours ago through 24 hours ahead. The dashed line is now.';
- else note.textContent='Same clock on both graphs. Shaded 24 h is stretched about '+Math.round(stretch())+'×; the dashed line is now.';
+ else note.textContent='Shaded 24 h is stretched about '+Math.round(stretch())+'×; the dashed line is now.';
+}
+function syncWindChrome(){
+ document.querySelectorAll('#wspant button').forEach(b=>{
+  const on=b.dataset.wspan===wspan;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on?'true':'false');
+ });
+}
+function setWindSpan(m){
+ if(m!=='2d'&&m!=='8d')return;
+ wspan=m;try{localStorage.setItem('wfw-wspan',wspan);}catch(e){}
+ syncNow();syncWindChrome();drawWind();
+ const box=$('whours'),tog=$('whourtog');
+ if(!box||!tog||tog.getAttribute('aria-expanded')!=='true')return;
+ const now=box.querySelector('tr.now');if(!now)return;
+ const top=now.getBoundingClientRect().top-box.getBoundingClientRect().top+box.scrollTop;
+ box.scrollTop=Math.max(0,top-box.clientHeight/2+now.offsetHeight/2);
 }
 function setMode(m){
  if(m!=='48h'&&m!=='week')return;
@@ -307,7 +355,7 @@ function boxesOverlap(a,b){return a.x0<b.x0+b.w+4&&a.x0+a.w+4>b.x0&&a.top<b.top+
 function drawWind(){
  const el=$('wchart');if(!el)return;
  if(!obsPts&&!fcPts){if(obsError)el.innerHTML='<div class="nod">No wind data available</div>';syncHourUi([]);return;}
- const rg=range(),x=t=>xOf(t,rg),yb=H-B;
+ const rg=windRange(),x=t=>xOf(t,rg),yb=H-B;
  const obs=(obsPts||[]).filter(p=>p.t>=rg.t0-HOUR&&p.t<=rg.now+6e4);
  const fc=(fcPts||[]).filter(p=>p.t>=rg.now-HOUR&&p.t<=rg.t1+HOUR);
  const all=obs.concat(fc);
@@ -321,8 +369,8 @@ function drawWind(){
  s+=`<text x="${L-4}" y="11" fill="#ffffffaa" font-size="8" text-anchor="end">mph</text><text x="${W-R+3}" y="11" fill="#ffffff77" font-size="8">m/s</text>`;
  s+=grid(rg);
  let pkObs=null,pkFc=null;
- obs.forEach(p=>{if(ok(p.g)&&(!pkObs||p.g>pkObs.g))pkObs=p;});
- fc.forEach(p=>{if(p.t>=rg.now-HOUR&&ok(p.g)&&(!pkFc||p.g>pkFc.g))pkFc=p;});
+ obs.forEach(p=>{if(p.t>=rg.t0&&p.t<=rg.now+6e4&&ok(p.g)&&(!pkObs||p.g>pkObs.g))pkObs=p;});
+ fc.forEach(p=>{if(p.t>=rg.now-6e4&&p.t<=rg.t1+1000&&ok(p.g)&&(!pkFc||p.g>pkFc.g))pkFc=p;});
  const xm=t=>x(Math.min(t,rg.now)),xf=t=>x(Math.max(t,rg.now));
  // band names stacked in the top-right corner, clear of the trace and of peak pills
  let bandN=0;
@@ -354,11 +402,27 @@ function drawWind(){
   const lines=[`Peak ${Math.round(p.g)} mph (${Math.round(p.g*0.44704)} m/s)`,`${when(p.t)} · ${kind}`];
   const fs=8,lh=fs+4,w=Math.max(...lines.map(t=>t.length))*fs*0.54+14,h=lines.length*lh+4;
   const px=xfn(p.t),py=y(p.g);
-  let x0=Math.max(xMin,Math.min(px-w/2,xMax-w));
-  const blocks=top=>top<T+1||top+h>yb-2||placed.some(b=>boxesOverlap(b,{x0,top,w,h}))||(bandN&&boxesOverlap({x0,top,w,h},bandZone));
-  let top=py-10-h; if(blocks(top))top=py+8;
-  if(blocks(top)&&bandN)top=bandZone.top+bandZone.h+3;
-  if(blocks(top))top=Math.max(T+1,Math.min(py-10-h,yb-2-h));
+  let lo=xMin,hi=xMax;
+  if(rg.mode==='2d'&&hi-lo<w){lo=L+2;hi=W-R-2;}
+  let x0=Math.max(lo,Math.min(px-w/2,hi-w));
+  const fits=(x,top)=>top>=T+1&&top+h<=yb-2&&x>=L+2&&x+w<=W-R-2
+    &&!placed.some(b=>boxesOverlap(b,{x0:x,top,w,h}))
+    &&!(bandN&&boxesOverlap({x0:x,top,w,h},bandZone));
+  let top=py-10-h;
+  if(!fits(x0,top)){
+   const xs=[x0];
+   placed.forEach(b=>{xs.push(b.x0+b.w+4,b.x0-w-4);});
+   if(bandN)xs.push(bandZone.x0-w-4);
+   const tops=[py-10-h,py+8];
+   if(bandN)tops.push(bandZone.top+bandZone.h+3);
+   placed.forEach(b=>tops.push(b.top+b.h+4));
+   tops.push(yb-4-h);
+   let found=null;
+   for(const t of tops){if(found)break;for(const x of xs){if(x>=lo-2&&x+w<=hi+2&&fits(x,t)){found={x,t};break;}}}
+   if(!found){for(const t of tops){if(found)break;for(const x of xs){if(fits(x,t)){found={x,t};break;}}}}
+   if(found){x0=found.x;top=found.t;}
+   else top=Math.max(T+1,Math.min(py-10-h,yb-2-h));
+  }
   const col=gcol(p.g);
   s+=`<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="3.3" fill="#0b3d5c" stroke="${col}" stroke-width="1.6"/>`;
   s+=`<rect x="${x0.toFixed(1)}" y="${top.toFixed(1)}" width="${w.toFixed(1)}" height="${h}" rx="3.5" fill="#0b3d5c" fill-opacity=".93"/>`;
@@ -368,7 +432,7 @@ function drawWind(){
  addPeak(pkObs,'measured',xm,L+2,xn-4);
  addPeak(pkFc,'forecast',xf,xn+4,W-R-2);
  const ribbon=dirRibbon(obs,fc,rg,x);
- const aria='Wind on a shared clock from 24 hours ago to the end of the forecast. Solid lines are WFMB measurements left of now; dashed lines are the NWS forecast. Arrows point downwind and the letter under each one is where the wind comes from.'
+ const aria=(rg.mode==='2d'?'Wind from 12 hours ago through 36 hours ahead.':'Wind on a shared clock from 24 hours ago to the end of the forecast.')+' Solid lines are WFMB measurements left of now; dashed lines are the NWS forecast. Arrows point downwind and the letter under each one is where the wind comes from.'
   +(pkObs?` Measured peak ${Math.round(pkObs.g)} mph.`:'')+(pkFc?` Forecast peak ${Math.round(pkFc.g)} mph.`:'');
  el.innerHTML=`<div class="wplot" id="wplot"><svg class="axis" viewBox="0 0 ${W} ${H+(ribbon?DR:0)}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="${aria}">${s}${ribbon}</svg><div class="wcross" id="wcross" hidden></div></div><div class="wread" id="wread" aria-live="polite" hidden></div><div class="lg"><span><i class="ws"></i>Speed</span><span><i class="wg"></i>Gust</span><span><i class="fd"></i>Dashed = forecast</span><span><i class="bw"></i>Watch 30+</span><span><i class="ba"></i>Advisory 45+</span><span><i class="bx"></i>Warning 58+</span><span>Arrow points downwind</span></div><p class="whint">Drag sideways or hover for an hour.</p>`;
  hourRows=buildRows(rg);
@@ -412,6 +476,7 @@ window.renderWindFc=function(hr){
  badge(fcPts);drawWind();
 };
 document.addEventListener('click',e=>{const b=e.target.closest('#spant button');if(!b)return;setMode(b.dataset.span);});
+document.addEventListener('click',e=>{const b=e.target.closest('#wspant button');if(!b)return;setWindSpan(b.dataset.wspan);});
 const plotHost=$('wchart');
 if(plotHost){
  plotHost.addEventListener('pointerdown',e=>{
@@ -455,7 +520,7 @@ document.addEventListener('click',e=>{
  const top=now.getBoundingClientRect().top-box.getBoundingClientRect().top+box.scrollTop;
  box.scrollTop=Math.max(0,top-box.clientHeight/2+now.offsetHeight/2);
 });
-syncChrome();
+syncChrome();syncWindChrome();
 setTimeout(measured,200);setInterval(measured,5*60*1000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)measured();});
 })();
