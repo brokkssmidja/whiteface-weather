@@ -36,6 +36,117 @@ function hourDirs(pts,t0,t1){
  out.sort((a,c)=>a.t-c.t);
  return out;
 }
+// One measured hour from 5-minute samples: mean speed, max gust, speed-weighted vector-mean
+// direction (unit-vector mean if that hour is calm). Wind chill from the hour's mean temperature.
+function windChillF(tf,mph){
+ if(!ok(tf)||!ok(mph)||tf>50||mph<=3)return null;
+ const v=Math.pow(mph,0.16);
+ return Math.round(35.74+0.6215*tf-35.75*v+0.4275*tf*v);
+}
+function aggregate(samples){
+ let sSum=0,ns=0,g=null,tfSum=0,nt=0,sx=0,sy=0,nd=0,wx=0,wy=0,nvec=0;
+ samples.forEach(p=>{
+  if(ok(p.s)){sSum+=p.s;ns++;}
+  if(ok(p.g)&&(g==null||p.g>g))g=p.g;
+  if(ok(p.tf)){tfSum+=p.tf;nt++;}
+  if(!ok(p.d))return;
+  const rad=p.d*Math.PI/180,sn=Math.sin(rad),cs=Math.cos(rad);
+  sx+=sn;sy+=cs;nd++;
+  if(ok(p.s)&&p.s>0){wx+=p.s*sn;wy+=p.s*cs;nvec++;}
+ });
+ let d=null;
+ const vx=nvec?wx:sx,vy=nvec?wy:sy;
+ if((nvec||nd)&&(vx*vx+vy*vy)>1e-8){d=Math.atan2(vx,vy)*180/Math.PI;if(d<0)d+=360;}
+ else if(nd&&(sx*sx+sy*sy)>1e-8){d=Math.atan2(sx,sy)*180/Math.PI;if(d<0)d+=360;}
+ const s=ns?sSum/ns:null,tf=nt?tfSum/nt:null;
+ return {s,g,d,chill:windChillF(tf,s)};
+}
+function hourX(kind,t,rg){
+ const end=t+HOUR;
+ if(kind==='measured')return xOf((t+Math.min(end,rg.now))/2,rg);
+ return xOf((Math.max(t,rg.now)+end)/2,rg);
+}
+function buildRows(rg){
+ const out=[],seen=new Set(),obs=obsPts||[];
+ if(obs.length){
+  for(let t=Math.floor(rg.t0/HOUR)*HOUR;t<=Math.floor(rg.now/HOUR)*HOUR;t+=HOUR){
+   const samples=[];
+   for(let i=0;i<obs.length;i++){const p=obs[i];if(p.t>=t&&p.t<t+HOUR&&p.t>=rg.t0-1000&&p.t<=rg.now+1000)samples.push(p);}
+   if(!samples.length)continue;
+   const a=aggregate(samples);
+   if(a.s==null&&a.g==null)continue;
+   out.push({t,kind:'measured',s:a.s,g:a.g,d:a.d,chill:a.chill,x:hourX('measured',t,rg)});
+  }
+ }
+ (fcPts||[]).forEach(p=>{
+  const t=Math.floor(p.t/HOUR)*HOUR,key=t+'|f';
+  if(t+HOUR<=rg.now||t>rg.t1+1000||seen.has(key))return;
+  if(p.s==null&&p.g==null&&p.d==null)return;
+  seen.add(key);
+  const chill=p.chill==null||!isFinite(+p.chill)?null:Math.round(+p.chill);
+  out.push({t,kind:'forecast',s:p.s,g:p.g,d:p.d,chill,x:hourX('forecast',t,rg)});
+ });
+ out.sort((a,b)=>a.t-b.t||(a.kind==='measured'?-1:1));
+ let nowRow=null;
+ out.forEach(r=>{if(r.t<=rg.now&&rg.now<r.t+HOUR&&(!nowRow||r.kind==='forecast'))nowRow=r;});
+ if(nowRow)nowRow.now=true;
+ return out;
+}
+function arrowSvg(deg){
+ const rot=((+deg+180)%360+360)%360;
+ return `<svg class="darr" viewBox="-8 -8 16 16" aria-hidden="true"><g transform="rotate(${rot.toFixed(0)})"><path d="M0,-6.2 L3.15,2.8 L0,.9 L-3.15,2.8 Z" fill="currentColor"/></g></svg>`;
+}
+function hourLabel(t){const hh=hhOf(t);return wdOf(t)+' '+(hh%12||12)+(hh<12?' AM':' PM');}
+function degTxt(v){const n=Math.round(v);return (n<0?'−'+Math.abs(n):String(n))+'°';}
+function numTxt(v){return ok(v)?String(Math.round(v)):'--';}
+function readoutHtml(row){
+ const dir=row.d==null?'':arrowSvg(row.d)+`<span>${fromName(row.d)}</span>`;
+ const chill=ok(row.chill)?`<span>·</span><span>chill ${degTxt(row.chill)}</span>`:'';
+ return `<div><span>${hourLabel(row.t)}</span> <span class="k">${row.kind}</span></div><div class="v"><span>${numTxt(row.s)} mph</span><span>·</span><span>gust ${numTxt(row.g)}</span>${dir?`<span>·</span>${dir}`:''}${chill}</div>`;
+}
+function tableHtml(rows){
+ const fcHours=new Set(rows.filter(r=>r.kind==='forecast').map(r=>r.t));
+ // One row per hour: the open hour is the forecast row. Earlier hours stay measured.
+ rows=rows.filter(r=>!(r.kind==='measured'&&fcHours.has(r.t)));
+ let s='<table><colgroup><col style="width:34%"><col style="width:14%"><col style="width:14%"><col style="width:22%"><col style="width:16%"></colgroup><thead><tr><th scope="col">Time</th><th scope="col">mph</th><th scope="col">Gust</th><th scope="col">Dir</th><th scope="col">Chill</th></tr></thead><tbody>';
+ rows.forEach(r=>{
+  const cls=((r.kind==='measured'?'meas ':'')+(r.now?'now':'')).trim();
+  const dir=r.d==null?'--':arrowSvg(r.d)+`<span>${fromName(r.d)}</span>`;
+  s+=`<tr class="${cls}"${r.now?' aria-current="true"':''}><td><span class="sr">${r.kind}</span>${hourLabel(r.t)}${r.now?' <span class="ntag">now</span>':''}</td><td>${numTxt(r.s)}</td><td>${numTxt(r.g)}</td><td><span class="wd">${dir}</span></td><td>${ok(r.chill)?degTxt(r.chill):'--'}</td></tr>`;
+ });
+ return s+'</tbody></table>';
+}
+function syncHourUi(rows){
+ const tog=$('whourtog'),box=$('whours');if(!tog||!box)return;
+ if(!rows.length){tog.hidden=true;box.hidden=true;box.innerHTML='';return;}
+ tog.hidden=false;
+ const st=box.scrollTop,open=tog.getAttribute('aria-expanded')==='true';
+ box.innerHTML=tableHtml(rows);box.hidden=!open;if(open)box.scrollTop=st;
+}
+let hourRows=[],inspectKey=null,gesture=null,touchAt=0;
+function hideInspect(){inspectKey=null;const c=$('wcross'),rd=$('wread');if(c)c.hidden=true;if(rd)rd.hidden=true;}
+function showRow(row){
+ const plot=$('wplot'),cross=$('wcross'),read=$('wread');
+ if(!plot||!cross||!read||!row)return;
+ const pr=plot.getBoundingClientRect(),px=(row.x/W)*pr.width;
+ cross.hidden=false;cross.style.left=px+'px';cross.classList.toggle('meas',row.kind==='measured');
+ read.hidden=false;read.innerHTML=readoutHtml(row);
+ inspectKey=row.t+'|'+row.kind;
+}
+function pickRow(vbX){
+ if(!hourRows.length)return null;
+ const side=vbX<xOf(range().now,range())?'measured':'forecast';
+ let pool=hourRows.filter(r=>r.kind===side);if(!pool.length)pool=hourRows;
+ let best=pool[0],bd=Math.abs(pool[0].x-vbX);
+ pool.forEach(r=>{const d=Math.abs(r.x-vbX);if(d<bd){best=r;bd=d;}});
+ return best;
+}
+function showAt(clientX){
+ const plot=$('wplot');if(!plot)return;
+ const r=plot.getBoundingClientRect();if(r.width<10)return;
+ const rel=Math.min(1,Math.max(0,(clientX-r.left)/r.width));
+ const row=pickRow(rel*W);if(row)showRow(row);
+}
 // Arrows point downwind. The letter under each arrow is the direction the wind comes from.
 function dirRibbon(obs,fc,rg,x){
  // Chips are ~14px wide, so arrows stay at least minGap apart. A letter is drawn only when it clears the previous one.
@@ -195,12 +306,12 @@ function windNotes(){
 function boxesOverlap(a,b){return a.x0<b.x0+b.w+4&&a.x0+a.w+4>b.x0&&a.top<b.top+b.h+3&&a.top+a.h+3>b.top;}
 function drawWind(){
  const el=$('wchart');if(!el)return;
- if(!obsPts&&!fcPts){if(obsError)el.innerHTML='<div class="nod">No wind data available</div>';return;}
+ if(!obsPts&&!fcPts){if(obsError)el.innerHTML='<div class="nod">No wind data available</div>';syncHourUi([]);return;}
  const rg=range(),x=t=>xOf(t,rg),yb=H-B;
  const obs=(obsPts||[]).filter(p=>p.t>=rg.t0-HOUR&&p.t<=rg.now+6e4);
  const fc=(fcPts||[]).filter(p=>p.t>=rg.now-HOUR&&p.t<=rg.t1+HOUR);
  const all=obs.concat(fc);
- if(!all.some(p=>ok(p.s)||ok(p.g))){el.innerHTML='<div class="nod">No wind data available</div>';windNotes();return;}
+ if(!all.some(p=>ok(p.s)||ok(p.g))){el.innerHTML='<div class="nod">No wind data available</div>';windNotes();syncHourUi([]);return;}
  const mxv=Math.max(0,...all.map(p=>Math.max(ok(p.s)?p.s:0,ok(p.g)?p.g:0)));
  const mx=Math.max(50,Math.ceil((mxv+4)/10)*10);
  const y=v=>T+(mx-v)*(yb-T)/mx;
@@ -259,7 +370,10 @@ function drawWind(){
  const ribbon=dirRibbon(obs,fc,rg,x);
  const aria='Wind on a shared clock from 24 hours ago to the end of the forecast. Solid lines are WFMB measurements left of now; dashed lines are the NWS forecast. Arrows point downwind and the letter under each one is where the wind comes from.'
   +(pkObs?` Measured peak ${Math.round(pkObs.g)} mph.`:'')+(pkFc?` Forecast peak ${Math.round(pkFc.g)} mph.`:'');
- el.innerHTML=`<svg class="axis" viewBox="0 0 ${W} ${H+(ribbon?DR:0)}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="${aria}">${s}${ribbon}</svg><div class="lg"><span><i class="ws"></i>Speed</span><span><i class="wg"></i>Gust</span><span><i class="fd"></i>Dashed = forecast</span><span><i class="bw"></i>Watch 30+</span><span><i class="ba"></i>Advisory 45+</span><span><i class="bx"></i>Warning 58+</span><span>Arrow points downwind</span></div>`;
+ el.innerHTML=`<div class="wplot" id="wplot"><svg class="axis" viewBox="0 0 ${W} ${H+(ribbon?DR:0)}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="${aria}">${s}${ribbon}</svg><div class="wcross" id="wcross" hidden></div></div><div class="wread" id="wread" aria-live="polite" hidden></div><div class="lg"><span><i class="ws"></i>Speed</span><span><i class="wg"></i>Gust</span><span><i class="fd"></i>Dashed = forecast</span><span><i class="bw"></i>Watch 30+</span><span><i class="ba"></i>Advisory 45+</span><span><i class="bx"></i>Warning 58+</span><span>Arrow points downwind</span></div><p class="whint">Drag sideways or hover for an hour.</p>`;
+ hourRows=buildRows(rg);
+ syncHourUi(hourRows);
+ if(inspectKey){const keep=hourRows.find(r=>r.t+'|'+r.kind===inspectKey);if(keep)showRow(keep);else hideInspect();}
  windNotes();
 }
 window.redrawWind=drawWind;
@@ -274,8 +388,8 @@ async function measured(){
   const j=(await r.json()).response,tm=j.coords.time.data,dv=j.data_vars;
   const get=(k,i)=>{const v=dv[k]?.data?.[0]?.[i];if(v==null)return null;const sc=dv[k].attrs?.scale_factor??1;return v*sc;};
   const stamp=t=>Date.UTC(+t.slice(0,4),+t.slice(4,6)-1,+t.slice(6,8),+t.slice(9,11),+t.slice(11,13));
-  obsPts=tm.map((t,i)=>{const sp=get('wspd_sonic',i),g=get('wmax_sonic',i),d=get('wdir_sonic',i);
-   return {t:stamp(t),s:sp==null?null:MS(sp),g:g==null?null:MS(g),d};});
+  obsPts=tm.map((t,i)=>{const sp=get('wspd_sonic',i),g=get('wmax_sonic',i),d=get('wdir_sonic',i),c=get('tair',i);
+   return {t:stamp(t),s:sp==null?null:MS(sp),g:g==null?null:MS(g),d,tf:c==null?null:c*9/5+32};});
   // same 2 m tair series the Next 12 chart already uses, over the 24 h this request covers
   window.WFTempObs=tm.map((t,i)=>{const c=get('tair',i);return {t:stamp(t),v:c==null?null:c*9/5+32};}).filter(o=>ok(o.v));
   obsError='';
@@ -292,11 +406,55 @@ function badge(pts){const el=$('wbadge');if(!el)return;const now=Date.now()-HOUR
  else{el.className='wb yellow small';el.textContent=`Gusty: up to ${mph} mph ${wh}`;}}
 window.renderWindFc=function(hr){
  fcPts=(hr||[]).map(h=>{const m=String(h.windSpeed||'').match(/\d+/g);const sp=m?Math.max(...m.map(Number)):null;
-  return {t:Date.parse(h.startTime),s:sp,g:h.gust??null,d:DIRS[h.windDirection]??null};}).filter(p=>isFinite(p.t));
+  const chill=h.chill==null||!isFinite(+h.chill)?null:Math.round(+h.chill);
+  return {t:Date.parse(h.startTime),s:sp,g:h.gust??null,d:DIRS[h.windDirection]??null,chill};}).filter(p=>isFinite(p.t));
  if(fcPts.length)setForecastEnd(fcPts[fcPts.length-1].t);
  badge(fcPts);drawWind();
 };
 document.addEventListener('click',e=>{const b=e.target.closest('#spant button');if(!b)return;setMode(b.dataset.span);});
+const plotHost=$('wchart');
+if(plotHost){
+ plotHost.addEventListener('pointerdown',e=>{
+  if(e.pointerType!=='mouse')touchAt=Date.now();
+  if(e.pointerType==='mouse'||!e.target.closest('#wplot'))return;
+  gesture={id:e.pointerId,x:e.clientX,y:e.clientY,mode:null};
+ });
+ plotHost.addEventListener('pointermove',e=>{
+  if(e.pointerType!=='mouse')touchAt=Date.now();
+  if(e.pointerType==='mouse'){if(Date.now()-touchAt<900)return;if(e.target.closest('#wplot'))showAt(e.clientX);return;}
+  if(!gesture||gesture.id!==e.pointerId)return;
+  const dx=e.clientX-gesture.x,dy=e.clientY-gesture.y;
+  if(!gesture.mode){if(Math.hypot(dx,dy)<8)return;gesture.mode=Math.abs(dx)>=Math.abs(dy)?'x':'y';if(gesture.mode!=='x')return;}
+  if(gesture.mode!=='x')return;
+  const plot=$('wplot');if(plot&&!plot.hasPointerCapture(e.pointerId)){try{plot.setPointerCapture(e.pointerId);}catch(err){}}
+  e.preventDefault();showAt(e.clientX);
+ },{passive:false});
+ plotHost.addEventListener('pointerup',e=>{
+  if(e.pointerType!=='mouse')touchAt=Date.now();
+  if(e.pointerType==='mouse'||!gesture||gesture.id!==e.pointerId)return;
+  if(gesture.mode==='x'||(gesture.mode!=='y'&&e.target.closest('#wplot')))showAt(e.clientX);
+  gesture=null;
+ });
+ plotHost.addEventListener('pointercancel',e=>{if(gesture&&gesture.id===e.pointerId)gesture=null;});
+ plotHost.addEventListener('pointerout',e=>{
+  if(e.pointerType!=='mouse'||Date.now()-touchAt<900)return;
+  const plot=$('wplot'),rel=e.relatedTarget;
+  if(plot&&(!rel||!plot.contains(rel)))hideInspect();
+ });
+}
+document.addEventListener('pointerdown',e=>{
+ if(e.pointerType==='mouse')return;
+ const plot=$('wplot');if(plot&&!plot.contains(e.target))hideInspect();
+});
+document.addEventListener('click',e=>{
+ const b=e.target.closest('#whourtog');if(!b)return;
+ const box=$('whours');if(!box)return;
+ const open=b.getAttribute('aria-expanded')!=='true';
+ b.setAttribute('aria-expanded',open?'true':'false');box.hidden=!open;if(!open)return;
+ const now=box.querySelector('tr.now');if(!now)return;
+ const top=now.getBoundingClientRect().top-box.getBoundingClientRect().top+box.scrollTop;
+ box.scrollTop=Math.max(0,top-box.clientHeight/2+now.offsetHeight/2);
+});
 syncChrome();
 setTimeout(measured,200);setInterval(measured,5*60*1000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)measured();});
