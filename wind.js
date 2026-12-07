@@ -150,18 +150,37 @@ function showAt(clientX){
 // Arrows point downwind. The letter under each arrow is the direction the wind comes from.
 function dirRibbon(obs,fc,rg,x){
  // Chips are ~14px wide, so arrows stay at least minGap apart. A letter is drawn only when it clears the previous one.
- const minGap=18,maxGap=rg.mode==='2d'?44:rg.mode==='48h'?50:36;
+ // In the 2-day window the measured side is narrow, so a 3-letter name (SSW, WSW) needs the arrow itself
+ // dropped until the label has room. Otherwise "SSW" and "W" paint as one word.
+ const minGap=18,maxGap=rg.mode==='2d'?44:rg.mode==='48h'?50:36,zoom=rg.mode==='2d';
+ const labW=name=>name.length*8+4;
+ const labBox=(xx,name)=>{
+  const w=labW(name);let x0=xx-w/2;
+  if(x0<22)x0=22;if(x0+w>W-2)x0=W-2-w;
+  return {x0,w};
+ };
  const xm=t=>x(Math.min(t,rg.now)),xf=t=>x(Math.max(t,rg.now));
  const raw=hourDirs(obs,rg.t0,rg.now).map(p=>({p,xx:xm(p.t)}))
   .concat((fc||[]).filter(p=>ok(p.d)&&p.t>=rg.now-HOUR&&p.t<=rg.t1+HOUR).map(p=>({p,xx:xf(p.t)})));
  raw.sort((a,b)=>a.xx-b.xx||a.p.t-b.p.t);
  const kept=[];
+ let lastRight=-1e9;
  raw.forEach(it=>{
   if(it.xx<L+10||it.xx>W-R-10)return;
-  if(!kept.length){kept.push(it);return;}
+  const name=fromName(it.p.d);
+  if(!kept.length){
+   if(zoom){const box=labBox(it.xx,name);it.box=box;lastRight=box.x0+box.w;}
+   kept.push(it);return;
+  }
   const prev=kept[kept.length-1],gap=it.xx-prev.xx;
   if(gap<minGap)return;
-  if(fromName(it.p.d)!==fromName(prev.p.d)||gap>=maxGap)kept.push(it);
+  if(name===fromName(prev.p.d)&&gap<maxGap)return;
+  if(zoom){
+   const box=labBox(it.xx,name);
+   if(box.x0<lastRight+4)return;
+   it.box=box;lastRight=box.x0+box.w;
+  }
+  kept.push(it);
  });
  if(!kept.length)return '';
  const xn=x(rg.now);
@@ -175,6 +194,10 @@ function dirRibbon(obs,fc,rg,x){
   const col=spd>=58?'#ff6b6b':spd>=45?'#ff9f43':spd>=30?'#ffd166':'#f4f8ff';
   const whenTxt=new Date(it.p.t).toLocaleString('en-US',{timeZone:TZ,weekday:'short',hour:'numeric'});
   s+=`<g transform="translate(${it.xx.toFixed(1)},${H+12})"><title>From ${name}, blowing toward ${to} · ${whenTxt}. Arrow points downwind.</title><circle r="6.6" fill="#0b3d5c"/><g transform="rotate(${rot.toFixed(0)})"><path d="M0,-5.6 L3.05,2.9 L0,1.05 L-3.05,2.9 Z" fill="${col}"/></g></g>`;
+  if(it.box){
+   s+=`<text x="${it.box.x0.toFixed(1)}" y="${H+28}" fill="${col}" font-size="8" font-weight="700" text-anchor="start">${name}</text>`;
+   return;
+  }
   const labGap=name.length>=3?22:16;
   if(it.xx-lastLabX>=labGap){
    const anc=it.xx<L+16?'start':it.xx>W-R-16?'end':'middle';
