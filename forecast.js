@@ -135,10 +135,18 @@ function chart(hr){
    s+=`<polyline points="${pts}" fill="none" stroke="#ffd166" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`;}
  }
  if(obs.length>1){
-  const lo=obs[obs.length-1],xx=xm(lo.t),yy=y(lo.v);
+  const lo=obs[obs.length-1],xx=xm(lo.t),yy=y(lo.v),lab=Math.round(lo.v)+'°';
   s+=`<circle cx="${xx.toFixed(1)}" cy="${yy.toFixed(1)}" r="2.8" fill="#5ff2ff" stroke="#083044" stroke-width="1"/>`;
-  const below=yy+18<yb-2;
-  s+=pill(xx-3,below?yy+16:yy-8,Math.round(lo.v)+'°','#5ff2ff',9,'end');
+  const fs=9,pw=lab.length*fs*0.6+6,ph=fs+4,xLeft=(xx-3)-pw+3;
+  const crosses=(base)=>{const top=base-fs*0.82-2,Lft=xLeft-2,Rt=xLeft+pw+2,Tp=top-2,Bt=top+ph+2;
+   for(let i=1;i<obs.length;i++){const x1=xm(obs[i-1].t),y1=y(obs[i-1].v),x2=xm(obs[i].t),y2=y(obs[i].v);
+    if(Math.max(x1,x2)<Lft||Math.min(x1,x2)>Rt)continue;
+    if((y1>=Tp&&y1<=Bt)||(y2>=Tp&&y2<=Bt))return true;
+    const dx=x2-x1;if(!dx)continue;
+    for(const edge of [Lft,Rt]){const t=(edge-x1)/dx;if(t<0||t>1)continue;const cy=y1+t*(y2-y1);if(cy>=Tp&&cy<=Bt)return true;}}
+   return false;};
+  const base=[yy-18,yy+22,yy-32,yy+36].find(b=>b>T+14&&b<yb-6&&!crosses(b))??(yy> (T+yb)/2?yy-18:yy+22);
+  s+=pill(xx-3,base,lab,'#5ff2ff',9,'end');
  }
  s+=A.front(rg);
  const aria='Temperature, rain and cloud on a shared clock from 24 hours ago through the NWS forecast. Cyan is measured at Whiteface Mountain Base. Gold is the forecast, including earlier hours kept on this device. The dashed line is now.';
