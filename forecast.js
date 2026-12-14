@@ -151,7 +151,7 @@ function tempHint(rg){
   const s=obs.filter(o=>o.t>=h.t&&o.t<h.t+36e5&&o.v!=null&&isFinite(o.v));if(s.length<4)return;
   errs.push(Math.abs(h.tf-s.reduce((a,o)=>a+o.v,0)/s.length));});
  if(errs.length<3)return '';
- return `Past ${errs.length} h · ±${Math.round(errs.reduce((a,b)=>a+b,0)/errs.length)}°`;}
+ return `Avg miss ${Math.round(errs.reduce((a,b)=>a+b,0)/errs.length)}°F`;}
 function drawChart(fc){const el=$('chart');if(!el||!fc||!window.WFAxis)return;const hint=tempHint(WFAxis.range());
  el.innerHTML=chart(fc.hourly)+legend(fc)+(hint?`<p class="whint">${hint}</p>`:'');}
 window.redrawForecastChart=function(){if(lastFc)drawChart(lastFc);};

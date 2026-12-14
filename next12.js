@@ -121,7 +121,7 @@ function paint(){
  const head=$('n12h');if(head)head.textContent=`Next ${N} hours`;
  if(hr.length<PAST+2){el.innerHTML='<div class="nod">Hourly forecast not available</div>';painting=false;return;}
  const fh=hr.filter(h=>!h._past),anyF=fh.some(h=>feelOf(h)!=null);
- const miss=(()=>{const errs=[];hr.filter(h=>h._past&&ok(h.temperature)).forEach(h=>{const t0=Date.parse(h.startTime),s=(obs||[]).filter(o=>o.t>=t0&&o.t<t0+HOUR);if(s.length<4)return;errs.push(Math.abs(h.temperature-s.reduce((a,o)=>a+o.v,0)/s.length));});if(errs.length<3)return '';return `Past ${errs.length} h · ±${Math.round(errs.reduce((a,b)=>a+b,0)/errs.length)}°`;})();
+ const miss=(()=>{const errs=[];hr.filter(h=>h._past&&ok(h.temperature)).forEach(h=>{const t0=Date.parse(h.startTime),s=(obs||[]).filter(o=>o.t>=t0&&o.t<t0+HOUR);if(s.length<4)return;errs.push(Math.abs(h.temperature-s.reduce((a,o)=>a+o.v,0)/s.length));});if(errs.length<3)return '';return `Avg miss ${Math.round(errs.reduce((a,b)=>a+b,0)/errs.length)}°F`;})();
  el.innerHTML=chart(hr,frameW)+`<div class="lg"><span><i class="tp"></i>Forecast °F</span><span><i class="ob"></i>Observed (station)</span><span><i class="rn"></i>Rain %</span>${fh.some(h=>ok(h.sky))?'<span><i class="cd"></i>Cloud %</span>':''}<span><i class="fz"></i>Freezing</span><span>➤ Wind mph · g = gust</span>${anyF?'<span><i class="fl"></i>Feels like</span>':''}<span><i class="bw"></i>Watch 30+</span><span><i class="ba"></i>Advisory 45+</span><span><i class="bx"></i>Warning 58+</span></div>${miss?`<p class="whint">${miss}</p>`:''}<div class="n12x">${summary(fh)}</div>`;
  painting=false;
 }

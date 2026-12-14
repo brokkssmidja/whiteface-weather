@@ -360,10 +360,10 @@ function windHint(rg){
   if(ok(h.wg)&&gs.length>=4)ge.push(Math.abs(h.wg-Math.max(...gs.map(p=>p.g))));
  });
  const parts=[];
- if(se.length>=3)parts.push('speed ±'+Math.round(se.reduce((a,b)=>a+b,0)/se.length)+' mph');
- if(ge.length>=3)parts.push('gusts ±'+Math.round(ge.reduce((a,b)=>a+b,0)/ge.length)+' mph');
+ if(se.length>=3)parts.push(Math.round(se.reduce((a,b)=>a+b,0)/se.length)+' mph');
+ if(ge.length>=3)parts.push('gusts '+Math.round(ge.reduce((a,b)=>a+b,0)/ge.length)+' mph');
  if(!parts.length)return '';
- return `Past ${Math.max(se.length,ge.length)} h · ${parts.join(' · ')}`;
+ return 'Avg miss '+parts.join(' · ');
 }
 function windNotes(){
  const el=$('werr');if(!el)return;const parts=[];
