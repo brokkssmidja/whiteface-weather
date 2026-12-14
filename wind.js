@@ -402,12 +402,9 @@ function drawWind(){
  obs.forEach(p=>{if(p.t>=rg.t0&&p.t<=rg.now+6e4&&ok(p.g)&&(!pkObs||p.g>pkObs.g))pkObs=p;});
  fc.forEach(p=>{if(p.t>=rg.now-6e4&&p.t<=rg.t1+1000&&ok(p.g)&&(!pkFc||p.g>pkFc.g))pkFc=p;});
  // band names stacked in the top-right corner, clear of the trace and of peak pills
- let bandN=0;
  BANDS.forEach(b=>{const top=Math.min(b.hi,mx);if(b.lo>=mx)return;
   s+=`<rect x="${L}" y="${y(top)}" width="${W-L-R}" height="${y(b.lo)-y(top)}" fill="${b.fill}"/>`;
-  bandN++;
  });
- const bandZone={x0:W-R-138,top:T,w:138,h:12+bandN*11};
  const poly=(pts,xfn,key,attrs)=>{let seg=[],out='';const fl=()=>{if(seg.length>1)out+=`<polyline points="${seg.join(' ')}" fill="none" ${attrs}/>`;seg=[];};
   pts.forEach(p=>{if(!ok(p[key]))fl();else seg.push(`${xfn(p.t).toFixed(1)},${y(p[key]).toFixed(1)}`);});fl();return out;};
  // measured gust, solid, colored by speed
@@ -424,46 +421,82 @@ function drawWind(){
   if(c!==col){if(run.length){run.push(pt);flush();}col=c;run=[pt];}else run.push(pt);});flush();
  s+=poly(fcAll,xF,'s','stroke="#6ee7b7" stroke-width="1.8" stroke-opacity=".8" stroke-dasharray="5 3.5" stroke-linejoin="round" stroke-linecap="round"');
  const xn=x(rg.now);
- // band labels, then the shared axis, then peak pills on top
+ const placed=[];
+ const traces=traceSegs(obs,xm,'g').concat(traceSegs(obs,xm,'s'),traceSegs(fcAll,xF,'g'),traceSegs(fcAll,xF,'s'));
+ // band names stay in the corner unless a line runs through them
  let ly=T+11;
  for(let i=BANDS.length-1;i>=0;i--){const b=BANDS[i];if(b.lo>=mx)continue;
-  s+=`<text x="${W-R-3}" y="${ly}" fill="${b.c}" font-size="8" font-weight="600" text-anchor="end">${b.name} ${b.lbl}</text>`;
-  ly+=11;}
- s+=front(rg);
- const placed=[];
- function addPeak(p,kind,xfn,xMin,xMax){if(!p)return;
-  const lines=[`Peak ${Math.round(p.g)} mph (${Math.round(p.g*0.44704)} m/s)`,`${when(p.t)} · ${kind}`];
-  const fs=8,lh=fs+4,w=Math.max(...lines.map(t=>t.length))*fs*0.54+14,h=lines.length*lh+4;
-  const px=xfn(p.t),py=y(p.g);
-  let lo=xMin,hi=xMax;
-  if(rg.mode==='2d'&&hi-lo<w){lo=L+2;hi=W-R-2;}
-  let x0=Math.max(lo,Math.min(px-w/2,hi-w));
-  const fits=(x,top)=>top>=T+1&&top+h<=yb-2&&x>=L+2&&x+w<=W-R-2
-    &&!placed.some(b=>boxesOverlap(b,{x0:x,top,w,h}))
-    &&!(bandN&&boxesOverlap({x0:x,top,w,h},bandZone));
-  let top=py-10-h;
-  if(!fits(x0,top)){
-   const xs=[x0];
-   placed.forEach(b=>{xs.push(b.x0+b.w+4,b.x0-w-4);});
-   if(bandN)xs.push(bandZone.x0-w-4);
-   const tops=[py-10-h,py+8];
-   if(bandN)tops.push(bandZone.top+bandZone.h+3);
-   placed.forEach(b=>tops.push(b.top+b.h+4));
-   tops.push(yb-4-h);
-   let found=null;
-   for(const t of tops){if(found)break;for(const x of xs){if(x>=lo-2&&x+w<=hi+2&&fits(x,t)){found={x,t};break;}}}
-   if(!found){for(const t of tops){if(found)break;for(const x of xs){if(fits(x,t)){found={x,t};break;}}}}
-   if(found){x0=found.x;top=found.t;}
-   else top=Math.max(T+1,Math.min(py-10-h,yb-2-h));
+  const text=b.name+' '+b.lbl,fs=8,tw=text.length*fs*0.56+2,th=fs+3;
+  let spot=null;
+  for(let ybse=ly;ybse<ly+40&&!spot;ybse+=4){
+   for(let xEnd=W-R-3;xEnd>L+tw+6&&!spot;xEnd-=8){
+    const box={x0:xEnd-tw,top:ybse-fs-1,w:tw,h:th};
+    if(box.top<T||placed.some(p=>boxesOverlap(p,box))||coversLine(box,-1e4,-1e4))continue;
+    spot={xEnd,ybse,box};
+   }
   }
-  const col=gcol(p.g);
+  if(!spot)continue;
+  s+=`<text x="${spot.xEnd}" y="${spot.ybse}" fill="${b.c}" font-size="${fs}" font-weight="600" text-anchor="end">${text}</text>`;
+  placed.push(spot.box);ly=spot.ybse+12;}
+ s+=front(rg);
+ function traceSegs(pts,xfn,key){const out=[];let prev=null;
+  pts.forEach(p=>{if(!ok(p[key])){prev=null;return;}const q={x:xfn(p.t),y:y(p[key])};if(prev)out.push([prev.x,prev.y,q.x,q.y]);prev=q;});
+  return out;}
+ function segHits(x1,y1,x2,y2,Lft,Tp,Rt,Bt){
+  const inside=(x,y)=>x>=Lft&&x<=Rt&&y>=Tp&&y<=Bt;
+  if(inside(x1,y1)||inside(x2,y2))return true;
+  function cross(ax,ay,bx,by,cx,cy,dx,dy){
+   const d=(bx-ax)*(dy-cy)-(by-ay)*(dx-cx);if(Math.abs(d)<1e-9)return false;
+   const t=((cx-ax)*(dy-cy)-(cy-ay)*(dx-cx))/d,u=((cx-ax)*(by-ay)-(cy-ay)*(bx-ax))/d;
+   return t>=0&&t<=1&&u>=0&&u<=1;}
+  return cross(x1,y1,x2,y2,Lft,Tp,Rt,Tp)||cross(x1,y1,x2,y2,Rt,Tp,Rt,Bt)||cross(x1,y1,x2,y2,Rt,Bt,Lft,Bt)||cross(x1,y1,x2,y2,Lft,Bt,Lft,Tp);
+ }
+ function coversLine(box,px,py){
+  const pad=3.5,Lft=box.x0-pad,Rt=box.x0+box.w+pad,Tp=box.top-pad,Bt=box.top+box.h+pad;
+  if(px>=Lft&&px<=Rt&&py>=Tp&&py<=Bt)return true;
+  for(let i=0;i<traces.length;i++){const g=traces[i];if(segHits(g[0],g[1],g[2],g[3],Lft,Tp,Rt,Bt))return true;}
+  return false;
+ }
+ function placeBox(w,h,px,py){
+  let best=null,bestD=1e9;
+  const xLo=L+2,xHi=W-R-2-w,yLo=T+1,yHi=yb-2-h;
+  if(xHi<xLo||yHi<yLo)return null;
+  for(let top=yLo;top<=yHi;top+=5){
+   for(let x0=xLo;x0<=xHi;x0+=5){
+    const box={x0,top,w,h};
+    if(placed.some(b=>boxesOverlap(b,box))||coversLine(box,px,py))continue;
+    const cx=x0+w/2,cy=top+h/2;
+    let d=Math.hypot(cx-px,cy-py);
+    if((px<xn)!==(cx<xn))d+=64;
+    if(cy>py)d+=16;
+    if(d<bestD){bestD=d;best={x0,top};}
+   }
+  }
+  return best;
+ }
+ function addPeak(p,kind,xfn){if(!p)return;
+  const mph=Math.round(p.g),px=xfn(p.t),py=y(p.g),col=gcol(p.g);
+  const sets=[
+   [`Peak ${mph} mph (${Math.round(p.g*0.44704)} m/s)`,`${when(p.t)} · ${kind}`],
+   [`${mph} mph · ${kind}`,when(p.t).replace(/:\d\d/,'')],
+   [`${mph} mph · ${kind}`]
+  ];
+  let lines=sets[0],spot=null,fs=8,lh=fs+4,w=0,h=0;
+  for(const cand of sets){
+   fs=cand.length>1?8:9;lh=fs+4;
+   w=Math.max(...cand.map(t=>t.length))*fs*0.54+14;h=cand.length*lh+4;
+   spot=placeBox(w,h,px,py);
+   if(spot){lines=cand;break;}
+  }
   s+=`<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="3.3" fill="#0b3d5c" stroke="${col}" stroke-width="1.6"/>`;
+  if(!spot)return;
+  const {x0,top}=spot;
   s+=`<rect x="${x0.toFixed(1)}" y="${top.toFixed(1)}" width="${w.toFixed(1)}" height="${h}" rx="3.5" fill="#0b3d5c" fill-opacity=".93"/>`;
   lines.forEach((t,i)=>{s+=`<text x="${(x0+w/2).toFixed(1)}" y="${(top+fs+2+i*lh).toFixed(1)}" fill="${col}" font-size="${fs}" font-weight="700" text-anchor="middle">${t}</text>`;});
   placed.push({x0,top,w,h});
  }
- addPeak(pkObs,'measured',xm,L+2,xn-4);
- addPeak(pkFc,'forecast',xf,xn+4,W-R-2);
+ addPeak(pkObs,'measured',xm);
+ addPeak(pkFc,'forecast',xf);
  const ribbon=dirRibbon(obs,fc,rg,x);
  const aria=(rg.mode==='2d'?'Wind from 12 hours ago through 36 hours ahead.':'Wind on a shared clock from 24 hours ago to the end of the forecast.')+' Solid lines are WFMB measurements. Dashed lines are the NWS forecast, including earlier hours kept on this device. Arrows point downwind and the letter under each one is where the wind comes from.'
   +(pkObs?` Measured peak ${Math.round(pkObs.g)} mph.`:'')+(pkFc?` Forecast peak ${Math.round(pkFc.g)} mph.`:'');

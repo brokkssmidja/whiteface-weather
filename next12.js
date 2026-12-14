@@ -52,6 +52,13 @@ function chart(hr,frameW){
  if(hi-lo<8){const m=(hi+lo)/2;lo=m-4;hi=m+4;}
  const mn=lo-(hi-lo)*0.12,mx=hi+(hi-lo)*0.28;
  const y=t=>Tp+(mx-t)*CH/(mx-mn),py=p=>AX-p/100*CH,xPast=i=>L+(i+.5)*pCW,xFut=i=>(i+.5)*CWf;
+ function lineHits(x,base,text,anc){
+  const fs=tFs,w=String(text).length*fs*0.6+6,h=fs+4,x0=anc==='end'?x-w+3:anc==='start'?x-3:x-w/2;
+  const top=base-fs*0.82-2,Lft=x0-1,Rt=x0+w+1,Tp_=top-1,Bt=top+h+1;
+  for(let i=1;i<ob.length;i++){const x1=xAt(ob[i-1].t),y1=y(ob[i-1].v),x2=xAt(ob[i].t),y2=y(ob[i].v);
+   if(Math.max(x1,x2)<Lft||Math.min(x1,x2)>Rt)continue;
+   if((y1>=Tp_&&y1<=Bt)||(y2>=Tp_&&y2<=Bt))return true;}
+  return false;}
  const xAt=t=>t<=c0?(nP&&pastW>0?L+Math.max(0,Math.min(1,(t-(c0-nP*HOUR))/(nP*HOUR)))*(x0-L):L):x0+Math.max(0,(t-c0)/HOUR)*CWf;
  let bg='';
  bg+=`<rect class="plotbox" x="${L}" y="${Tp}" width="${W-L-R}" height="${AX-Tp}" fill="none"/>`;
@@ -69,14 +76,23 @@ function chart(hr,frameW){
   if(i)bg+=`<line x1="${(L+i*pCW).toFixed(1)}" x2="${(L+i*pCW).toFixed(1)}" y1="${Tp}" y2="${AX}" stroke="#ffffff14"/>`;
   bg+=`<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${AX}" y2="${AX+3}" stroke="#ffffff55"/><text x="${x.toFixed(1)}" y="${yH}" fill="#ffffffaa" font-size="${hFs}" font-weight="600" text-anchor="middle">${a}</text><text x="${x.toFixed(1)}" y="${yAP}" fill="#ffffff88" font-size="8.5" text-anchor="middle">${ap}</text>`;
   if(ok(h.temperature)){gold.push([x,h.temperature]);bg+=`<circle cx="${x.toFixed(1)}" cy="${y(h.temperature).toFixed(1)}" r="2.2" fill="#ffd166" fill-opacity=".6"/>`;
-   if(pCW>34)bg+=pill(x,y(h.temperature)-6,h.temperature+'°','#ffd166',tFs,'middle');}});
+   if(pCW>34){const lab=h.temperature+'°',yy=y(h.temperature),near=[yy];
+    if(i&&ok(past[i-1].temperature))near.push(y(past[i-1].temperature));
+    if(past[i+1]&&ok(past[i+1].temperature))near.push(y(past[i+1].temperature));
+    const base=[Math.min(...near)-18,Math.max(...near)+20,Math.min(...near)-30].find(b=>b>Tp+12&&b<AX-6&&!lineHits(x,b,lab,'middle'));
+    if(base!=null)bg+=pill(x,base,lab,'#ffd166',tFs,'middle');}}});
  if(ok(fut[0].temperature))gold.push([x0+0.5*CWf,fut[0].temperature]);
  if(gold.length>1)bg+=`<polyline points="${gold.map(p=>`${p[0].toFixed(1)},${y(p[1]).toFixed(1)}`).join(' ')}" fill="none" stroke="#ffd166" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`;
  if(ob.length>1){const op=ob.map(o=>`${xAt(o.t).toFixed(1)},${y(o.v).toFixed(1)}`).join(' ');
   bg+=`<polyline points="${op}" fill="none" stroke="#0b3d5c" stroke-width="5" stroke-linejoin="round" stroke-opacity=".7"/><polyline points="${op}" fill="none" stroke="#5ff2ff" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>`;
   const lo_=ob[ob.length-1];
   ob.forEach(o=>{if(o!==lo_&&new Date(o.t).getUTCMinutes()!==0)return;bg+=`<circle cx="${xAt(o.t).toFixed(1)}" cy="${y(o.v).toFixed(1)}" r="${o===lo_?3.4:2.4}" fill="#5ff2ff" stroke="#0b3d5c" stroke-width="1"/>`;});
-  bg+=pill(Math.min(xAt(lo_.t),xn)-4,Math.min(AX-4,y(lo_.v)+16),Math.round(lo_.v)+'°','#5ff2ff',tFs,'end');}
+  const lab=Math.round(lo_.v)+'°',px=Math.min(xAt(lo_.t),xn)-4,py=y(lo_.v),pw=lab.length*tFs*0.6+6,ph=tFs+4,xL=px-pw+3;
+  const hit=base=>{const top=base-tFs*0.82-2,L=xL-1,R=xL+pw+1,Tp_=top-1,Bt=top+ph+1;
+   for(let i=1;i<ob.length;i++){const x1=xAt(ob[i-1].t),y1=y(ob[i-1].v),x2=xAt(ob[i].t),y2=y(ob[i].v);
+    if(Math.max(x1,x2)<L||Math.min(x1,x2)>R)continue;if((y1>=Tp_&&y1<=Bt)||(y2>=Tp_&&y2<=Bt))return true;}return false;};
+  const base=[py-16,py+18,py-28].find(b=>b>Tp+12&&b<AX-4&&!hit(b))??Math.min(AX-4,py+16);
+  bg+=pill(px,base,lab,'#5ff2ff',tFs,'end');}
  const bgSvg=`<svg class="axis" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="Past ${nP} hours and next ${nF} hours. The dashed line is now, in line with the graphs below.">${bg}</svg>`;
  let fs='';
  const cl=fut.map((h,i)=>ok(h.sky)?i:null);let seg=[];const flush=()=>{if(seg.length){const a=seg[0],b=seg[seg.length-1];
