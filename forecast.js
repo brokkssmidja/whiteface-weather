@@ -1,5 +1,5 @@
 (function(){
-const DEF={lat:44.3932,lon:-73.8588},TTL=30*60*1000,KEY='wfw-fc3';
+const DEF={lat:44.3932,lon:-73.8588},TTL=30*60*1000,KEY='wfw-fc3',ARCH='wfw-fca',KEEP=48*36e5;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function icon(s,night){s=(s||'').toLowerCase();
@@ -27,13 +27,45 @@ async function getFc(){
  const ll=window.STN||DEF,pt=await j(`https://api.weather.gov/points/${ll.lat.toFixed(4)},${ll.lon.toFixed(4)}`);
  const [d,h,g]=await Promise.all([j(pt.properties.forecast),j(pt.properties.forecastHourly),
   pt.properties.forecastGridData?j(pt.properties.forecastGridData).catch(()=>null):Promise.resolve(null)]);
- const sk=skyHours(g),gu=gridHours(g,'windGust'),gk=String(g?.properties?.windGust?.uom||'km_h');
+ const sk=skyHours(g),gu=gridHours(g,'windGust'),wsR=gridHours(g,'windSpeed');
+ const gk=String(g?.properties?.windGust?.uom||'km_h'),wk=String(g?.properties?.windSpeed?.uom||gk);
  const wcU=String(g?.properties?.windChill?.uom||'degC'),wcR=gridHours(g,'windChill');
- const toMph=v=>v==null?null:/km_h/.test(gk)?v*0.621371:/m_s/.test(gk)?v*2.23694:/kt/.test(gk)?v*1.15078:v;
+ const mphOf=(v,u)=>v==null||!isFinite(+v)?null:/km_h/.test(u)?+v*0.621371:/m_s/.test(u)?+v*2.23694:/kt/.test(u)?+v*1.15078:+v;
  const chillF=v=>v==null||!isFinite(+v)?null:Math.round(/degF/.test(wcU)?+v:+v*9/5+32);
- const hourly=h.properties.periods.slice(0,168).map(p=>{const t=Date.parse(p.startTime),v=sk[t];return Object.assign(p,{sky:v==null?null:v,gust:toMph(gu[t]??null),chill:chillF(wcR[t])});});
- const gtU=String(g?.properties?.temperature?.uom||'degC'),gtR=gridHours(g,'temperature'),gridT={};for(const k in gtR)if(gtR[k]!=null)gridT[k]=Math.round(/degF/.test(gtU)?gtR[k]:gtR[k]*9/5+32);
- return{at:Date.now(),daily:d.properties.periods,hourly,gridT,hasSky:!!g&&Object.keys(sk).length>0};}
+ const hourly=h.properties.periods.slice(0,168).map(p=>{const t=Date.parse(p.startTime),v=sk[t];return Object.assign(p,{sky:v==null?null:v,gust:mphOf(gu[t]??null,gk),chill:chillF(wcR[t])});});
+ const gtU=String(g?.properties?.temperature?.uom||'degC'),gtR=gridHours(g,'temperature'),gridT={},gridW={},gridG={};
+ for(const k in gtR)if(gtR[k]!=null)gridT[k]=Math.round(/degF/.test(gtU)?gtR[k]:gtR[k]*9/5+32);
+ for(const k in wsR){const v=mphOf(wsR[k],wk);if(v!=null)gridW[k]=v;}
+ for(const k in gu){const v=mphOf(gu[k],gk);if(v!=null)gridG[k]=v;}
+ return{at:Date.now(),daily:d.properties.periods,hourly,gridT,gridW,gridG,hasSky:!!g&&Object.keys(sk).length>0};}
+// NWS only keeps the current cycle, so each hour's forecast is saved here until it
+// starts, then left alone. Measurements are never written. Oldest hours fall off.
+const num=v=>v==null||!isFinite(+v)?null:+v;
+const spdOf=w=>{const m=String(w||'').match(/\d+/g);return m?Math.max(...m.map(Number)):null;};
+function loadArch(){try{const a=JSON.parse(localStorage.getItem(ARCH));if(a&&typeof a==='object'&&!Array.isArray(a))return a;}catch(e){}return {};}
+function remember(fc){
+ const a=loadArch(),now=Date.now(),hours=new Map();
+ const put=(t,field,v)=>{v=num(v);if(v==null||!isFinite(t))return;let h=hours.get(t);if(!h){h={t};hours.set(t,h);}h[field]=v;};
+ if(fc.gridT)for(const k in fc.gridT)put(+k,'tf',fc.gridT[k]);
+ if(fc.gridW)for(const k in fc.gridW)put(+k,'ws',fc.gridW[k]);
+ if(fc.gridG)for(const k in fc.gridG)put(+k,'wg',fc.gridG[k]);
+ (fc.hourly||[]).forEach(h=>{const t=Date.parse(h.startTime);put(t,'tf',h.temperature);put(t,'ws',spdOf(h.windSpeed));put(t,'wg',h.gust);});
+ hours.forEach(h=>{
+  const k=String(h.t),frozen=!!(a[k]&&h.t<=now);
+  const rec=frozen?Object.assign({},a[k]):{};
+  const set=(field,v)=>{if(v==null||!isFinite(+v)||(frozen&&rec[field]!=null))return;rec[field]=field==='tf'?Math.round(v):Math.round(+v*10)/10;};
+  set('tf',h.tf);set('ws',h.ws);set('wg',h.wg);
+  if(Object.keys(rec).length)a[k]=rec;
+ });
+ const cut=now-KEEP;for(const k of Object.keys(a))if(!(+k>=cut))delete a[k];
+ try{localStorage.setItem(ARCH,JSON.stringify(a));}catch(e){}
+ window.WFForecastArchive=a;
+}
+window.WFForecastAt=function(t){const a=window.WFForecastArchive;if(!a||!isFinite(t))return null;return a[String(Math.floor(t/36e5)*36e5)]||null;};
+window.WFForecastHours=function(t0,t1){const a=window.WFForecastArchive;if(!a)return [];const out=[];
+ for(const k in a){const t=+k;if(t>=t0&&t<t1)out.push(Object.assign({t},a[k]));}
+ out.sort((p,q)=>p.t-q.t);return out;};
+try{window.WFForecastArchive=loadArch();}catch(e){window.WFForecastArchive={};}
 function part(p,lbl){if(!p)return`<div class="pt"><div class="pl">${lbl}</div><div class="t">—</div></div>`;
  const pp=p.probabilityOfPrecipitation?.value||0;
  return`<div class="pt"><div class="pl">${esc(p.name)}</div><div class="i">${icon(p.shortForecast,!p.isDaytime)}</div>
@@ -54,7 +86,8 @@ function chart(hr){
  const tOf=h=>Date.parse(h.startTime),endOf=h=>h.endTime?Date.parse(h.endTime):tOf(h)+36e5;
  const fhr=hr.filter(h=>{const t=tOf(h);return isFinite(t)&&endOf(h)>rg.now&&t<rg.t1+36e5;});
  const obs=(window.WFTempObs||[]).filter(o=>o&&o.t>=rg.t0-6e4&&o.t<=rg.now+6e4&&o.v!=null&&isFinite(o.v));
- const ts=fhr.map(h=>h.temperature).filter(v=>v!=null&&isFinite(v)).concat(obs.map(o=>o.v));
+ const pastFc=(window.WFForecastHours?WFForecastHours(rg.t0,rg.now):[]).filter(h=>h.tf!=null&&isFinite(+h.tf)&&h.t+36e5<=rg.now);
+ const ts=fhr.map(h=>h.temperature).filter(v=>v!=null&&isFinite(v)).concat(obs.map(o=>o.v),pastFc.map(h=>h.tf));
  if(!ts.length)return'<div class="nod">No temperature data</div>';
  const mn=Math.min(Math.floor(Math.min(...ts)/5)*5-2,28),mx=Math.max(Math.ceil(Math.max(...ts)/5)*5+2,36);
  const y=t=>T+(mx-t)*ph/(mx-mn),xf=t=>x(Math.max(t,rg.now)),xm=t=>x(Math.min(t,rg.now));
@@ -93,19 +126,36 @@ function chart(hr){
   s+=`<polygon points="${x0},${yb} ${pts} ${x1},${yb}" fill="url(#tgm)"/>`;
   s+=`<polyline points="${pts}" fill="none" stroke="#083044" stroke-width="4.2" stroke-linejoin="round" stroke-opacity=".75"/>`;
   s+=`<polyline points="${pts}" fill="none" stroke="#5ff2ff" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round"/>`;
+ }
+ if(pastFc.length){
+  const seq=pastFc.map(h=>({x:x(h.t),v:h.tf}));
+  if(fpts.length)seq.push({x:xf(tOf(fpts[0])),v:fpts[0].temperature});
+  if(seq.length>1){const pts=seq.map(p=>`${p.x.toFixed(1)},${y(p.v).toFixed(1)}`).join(' ');
+   s+=`<polyline points="${pts}" fill="none" stroke="#083044" stroke-width="3.8" stroke-linejoin="round" stroke-linecap="round" stroke-opacity=".8"/>`;
+   s+=`<polyline points="${pts}" fill="none" stroke="#ffd166" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`;}
+ }
+ if(obs.length>1){
   const lo=obs[obs.length-1],xx=xm(lo.t),yy=y(lo.v);
   s+=`<circle cx="${xx.toFixed(1)}" cy="${yy.toFixed(1)}" r="2.8" fill="#5ff2ff" stroke="#083044" stroke-width="1"/>`;
   const below=yy+18<yb-2;
   s+=pill(xx-3,below?yy+16:yy-8,Math.round(lo.v)+'°','#5ff2ff',9,'end');
  }
  s+=A.front(rg);
- const aria='Temperature, rain and cloud on a shared clock from 24 hours ago through the NWS forecast. Cyan is measured at Whiteface Mountain Base, gold is the forecast, and the dashed line is now.';
+ const aria='Temperature, rain and cloud on a shared clock from 24 hours ago through the NWS forecast. Cyan is measured at Whiteface Mountain Base. Gold is the forecast, including earlier hours kept on this device. The dashed line is now.';
  return `<svg class="axis" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="${aria}"><defs><linearGradient id="tgf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd16655"/><stop offset="1" stop-color="#ffd16600"/></linearGradient><linearGradient id="tgm" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ff2ff40"/><stop offset="1" stop-color="#5ff2ff00"/></linearGradient></defs>${s}</svg>`;}
 function legend(fc){const obs=(window.WFTempObs||[]).length;
  return `<div class="lg">${obs?'<span><i class="ob"></i>Measured °F</span>':''}<span><i class="tp"></i>Forecast °F</span><span><i class="fz"></i>Freezing</span><span><i class="rn"></i>Rain %</span>${fc.hasSky?'<span><i class="cd"></i>Cloud %</span>':''}</div>`;}
-function drawChart(fc){const el=$('chart');if(!el||!fc)return;el.innerHTML=chart(fc.hourly)+legend(fc);}
+function tempHint(rg){
+ const hours=window.WFForecastHours?WFForecastHours(rg.t0,rg.now):[],obs=window.WFTempObs||[],errs=[];
+ hours.forEach(h=>{if(h.tf==null||!isFinite(+h.tf)||h.t+36e5>rg.now)return;
+  const s=obs.filter(o=>o.t>=h.t&&o.t<h.t+36e5&&o.v!=null&&isFinite(o.v));if(s.length<4)return;
+  errs.push(Math.abs(h.tf-s.reduce((a,o)=>a+o.v,0)/s.length));});
+ if(errs.length<3)return '';
+ return `Past ${errs.length} h · ±${Math.round(errs.reduce((a,b)=>a+b,0)/errs.length)}°`;}
+function drawChart(fc){const el=$('chart');if(!el||!fc||!window.WFAxis)return;const hint=tempHint(WFAxis.range());
+ el.innerHTML=chart(fc.hourly)+legend(fc)+(hint?`<p class="whint">${hint}</p>`:'');}
 window.redrawForecastChart=function(){if(lastFc)drawChart(lastFc);};
-function render(fc,stale){lastFc=fc;try{window.renderSummary&&renderSummary(fc);}catch(e){}
+function render(fc,stale){lastFc=fc;try{remember(fc);}catch(e){}try{window.renderSummary&&renderSummary(fc);}catch(e){}
  window.renderNext12&&renderNext12(fc.hourly,fc.gridT);
  if(window.WFAxis){if(fc.hourly&&fc.hourly.length)WFAxis.setForecastEnd(Date.parse(fc.hourly[fc.hourly.length-1].startTime));WFAxis.syncNow();}
  window.renderWindFc&&renderWindFc(fc.hourly);
@@ -114,7 +164,7 @@ function render(fc,stale){lastFc=fc;try{window.renderSummary&&renderSummary(fc);
 let busy=false;
 window.loadForecast=async function(force){
  let c=null;try{c=JSON.parse(localStorage.getItem(KEY));}catch{}
- if(c)render(c,false);if(busy||(!force&&c&&Date.now()-c.at<TTL))return;busy=true;
+ if(c)render(c,false);if(busy||(!force&&c&&c.gridW&&Date.now()-c.at<TTL))return;busy=true;
  try{let fc,err;for(let k=0;k<2&&!fc;k++){try{fc=await getFc();}catch(e){err=e;await new Promise(r=>setTimeout(r,1500));}}
   if(!fc)throw err;localStorage.setItem(KEY,JSON.stringify(fc));render(fc);$('ferr').textContent='';}
  catch(e){$('ferr').textContent='Forecast unavailable ('+e.message+')'+(c?' — showing last saved forecast.':'');if(c)render(c,true);}

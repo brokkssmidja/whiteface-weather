@@ -102,7 +102,12 @@ function numTxt(v){return ok(v)?String(Math.round(v)):'--';}
 function readoutHtml(row){
  const dir=row.d==null?'':arrowSvg(row.d)+`<span>${fromName(row.d)}</span>`;
  const chill=ok(row.chill)?`<span>·</span><span>chill ${degTxt(row.chill)}</span>`:'';
- return `<div><span>${hourLabel(row.t)}</span> <span class="k">${row.kind}</span></div><div class="v"><span>${numTxt(row.s)} mph</span><span>·</span><span>gust ${numTxt(row.g)}</span>${dir?`<span>·</span>${dir}`:''}${chill}</div>`;
+ let fc='';
+ if(row.kind==='measured'&&window.WFForecastAt){
+  const f=WFForecastAt(row.t);
+  if(f&&(ok(f.ws)||ok(f.wg)))fc=`<span>·</span><span class="k">forecast ${numTxt(f.ws)} g ${numTxt(f.wg)}</span>`;
+ }
+ return `<div><span>${hourLabel(row.t)}</span> <span class="k">${row.kind}</span></div><div class="v"><span>${numTxt(row.s)} mph</span><span>·</span><span>gust ${numTxt(row.g)}</span>${fc}${dir?`<span>·</span>${dir}`:''}${chill}</div>`;
 }
 function tableHtml(rows){
  const fcHours=new Set(rows.filter(r=>r.kind==='forecast').map(r=>r.t));
@@ -345,6 +350,21 @@ function setMode(m){
 }
 
 let obsPts=null,fcPts=null,obsError='';
+function windHint(rg){
+ const hours=window.WFForecastHours?WFForecastHours(rg.t0,rg.now):[],se=[],ge=[];
+ hours.forEach(h=>{
+  if(h.t+HOUR>rg.now)return;
+  const samples=(obsPts||[]).filter(p=>p.t>=h.t&&p.t<h.t+HOUR);
+  const ss=samples.filter(p=>ok(p.s)),gs=samples.filter(p=>ok(p.g));
+  if(ok(h.ws)&&ss.length>=4)se.push(Math.abs(h.ws-ss.reduce((a,p)=>a+p.s,0)/ss.length));
+  if(ok(h.wg)&&gs.length>=4)ge.push(Math.abs(h.wg-Math.max(...gs.map(p=>p.g))));
+ });
+ const parts=[];
+ if(se.length>=3)parts.push('speed ±'+Math.round(se.reduce((a,b)=>a+b,0)/se.length)+' mph');
+ if(ge.length>=3)parts.push('gusts ±'+Math.round(ge.reduce((a,b)=>a+b,0)/ge.length)+' mph');
+ if(!parts.length)return '';
+ return `Past ${Math.max(se.length,ge.length)} h · ${parts.join(' · ')}`;
+}
 function windNotes(){
  const el=$('werr');if(!el)return;const parts=[];
  if(obsError)parts.push(obsError);
@@ -358,11 +378,21 @@ function drawWind(){
  const rg=windRange(),x=t=>xOf(t,rg),yb=H-B;
  const obs=(obsPts||[]).filter(p=>p.t>=rg.t0-HOUR&&p.t<=rg.now+6e4);
  const fc=(fcPts||[]).filter(p=>p.t>=rg.now-HOUR&&p.t<=rg.t1+HOUR);
- const all=obs.concat(fc);
+ // Archived hours are the forecast as issued; the live forecast covers the open hour and ahead.
+ const track=new Map();
+ (window.WFForecastHours?WFForecastHours(rg.t0,rg.t1+HOUR):[]).forEach(h=>{
+  if(!ok(h.ws)&&!ok(h.wg))return;
+  track.set(Math.floor(h.t/HOUR)*HOUR,{t:Math.floor(h.t/HOUR)*HOUR,s:ok(h.ws)?h.ws:null,g:ok(h.wg)?h.wg:null});
+ });
+ fc.forEach(p=>{const t=Math.floor(p.t/HOUR)*HOUR;const prev=track.get(t)||{t,s:null,g:null};
+  track.set(t,{t,s:ok(p.s)?p.s:prev.s,g:ok(p.g)?p.g:prev.g});});
+ const fcAll=[...track.values()].filter(p=>p.t>=rg.t0-1000&&p.t<=rg.t1+HOUR).sort((a,b)=>a.t-b.t);
+ const all=obs.concat(fcAll);
  if(!all.some(p=>ok(p.s)||ok(p.g))){el.innerHTML='<div class="nod">No wind data available</div>';windNotes();syncHourUi([]);return;}
  const mxv=Math.max(0,...all.map(p=>Math.max(ok(p.s)?p.s:0,ok(p.g)?p.g:0)));
  const mx=Math.max(50,Math.ceil((mxv+4)/10)*10);
  const y=v=>T+(mx-v)*(yb-T)/mx;
+ const xm=t=>x(Math.min(t,rg.now)),xf=t=>x(Math.max(t,rg.now)),xF=t=>t+HOUR<=rg.now?x(t):xf(t);
  let s=back(rg);
  const step=mx>60?20:10;
  for(let v=0;v<=mx;v+=step)s+=`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="#ffffff22"/><text x="${L-4}" y="${y(v)+3}" fill="#ffffffaa" font-size="9" text-anchor="end">${v}</text><text x="${W-R+3}" y="${y(v)+3}" fill="#ffffff77" font-size="8">${Math.round(v*0.44704)}</text>`;
@@ -371,7 +401,6 @@ function drawWind(){
  let pkObs=null,pkFc=null;
  obs.forEach(p=>{if(p.t>=rg.t0&&p.t<=rg.now+6e4&&ok(p.g)&&(!pkObs||p.g>pkObs.g))pkObs=p;});
  fc.forEach(p=>{if(p.t>=rg.now-6e4&&p.t<=rg.t1+1000&&ok(p.g)&&(!pkFc||p.g>pkFc.g))pkFc=p;});
- const xm=t=>x(Math.min(t,rg.now)),xf=t=>x(Math.max(t,rg.now));
  // band names stacked in the top-right corner, clear of the trace and of peak pills
  let bandN=0;
  BANDS.forEach(b=>{const top=Math.min(b.hi,mx);if(b.lo>=mx)return;
@@ -385,11 +414,15 @@ function drawWind(){
  for(let i=1;i<obs.length;i++){const p=obs[i-1],q=obs[i];if(!ok(p.g)||!ok(q.g))continue;
   s+=`<line x1="${xm(p.t).toFixed(1)}" y1="${y(p.g).toFixed(1)}" x2="${xm(q.t).toFixed(1)}" y2="${y(q.g).toFixed(1)}" stroke="${gcol(Math.max(p.g,q.g))}" stroke-width="1.5" stroke-linecap="round"/>`;}
  s+=poly(obs,xm,'s','stroke="#6ee7b7" stroke-width="2.05" stroke-linejoin="round" stroke-linecap="round"');
+ // dark edge under the past forecast only, so a close dashed line still reads on the solid trace
+ const pastFc=fcAll.filter((p,i)=>p.t+HOUR<=rg.now||(fcAll[i-1]&&fcAll[i-1].t+HOUR<=rg.now));
+ s+=poly(pastFc,xF,'g','stroke="#041e30" stroke-width="3.6" stroke-opacity=".95" stroke-dasharray="5 3" stroke-linejoin="round" stroke-linecap="round"');
+ s+=poly(pastFc,xF,'s','stroke="#041e30" stroke-width="3.8" stroke-opacity=".95" stroke-dasharray="5 3.5" stroke-linejoin="round" stroke-linecap="round"');
  // forecast gust as color runs so the dash pattern can show across hours
  let run=[],col=null;const flush=()=>{if(run.length>1)s+=`<polyline points="${run.join(' ')}" fill="none" stroke="${col}" stroke-width="1.55" stroke-opacity=".9" stroke-dasharray="5 3" stroke-linejoin="round" stroke-linecap="round"/>`;run=[];};
- fc.forEach(p=>{if(!ok(p.g)){flush();col=null;return;}const c=gcol(p.g),pt=`${xf(p.t).toFixed(1)},${y(p.g).toFixed(1)}`;
+ fcAll.forEach(p=>{if(!ok(p.g)){flush();col=null;return;}const c=gcol(p.g),pt=`${xF(p.t).toFixed(1)},${y(p.g).toFixed(1)}`;
   if(c!==col){if(run.length){run.push(pt);flush();}col=c;run=[pt];}else run.push(pt);});flush();
- s+=poly(fc,xf,'s','stroke="#6ee7b7" stroke-width="1.8" stroke-opacity=".8" stroke-dasharray="5 3.5" stroke-linejoin="round" stroke-linecap="round"');
+ s+=poly(fcAll,xF,'s','stroke="#6ee7b7" stroke-width="1.8" stroke-opacity=".8" stroke-dasharray="5 3.5" stroke-linejoin="round" stroke-linecap="round"');
  const xn=x(rg.now);
  // band labels, then the shared axis, then peak pills on top
  let ly=T+11;
@@ -432,9 +465,10 @@ function drawWind(){
  addPeak(pkObs,'measured',xm,L+2,xn-4);
  addPeak(pkFc,'forecast',xf,xn+4,W-R-2);
  const ribbon=dirRibbon(obs,fc,rg,x);
- const aria=(rg.mode==='2d'?'Wind from 12 hours ago through 36 hours ahead.':'Wind on a shared clock from 24 hours ago to the end of the forecast.')+' Solid lines are WFMB measurements left of now; dashed lines are the NWS forecast. Arrows point downwind and the letter under each one is where the wind comes from.'
+ const aria=(rg.mode==='2d'?'Wind from 12 hours ago through 36 hours ahead.':'Wind on a shared clock from 24 hours ago to the end of the forecast.')+' Solid lines are WFMB measurements. Dashed lines are the NWS forecast, including earlier hours kept on this device. Arrows point downwind and the letter under each one is where the wind comes from.'
   +(pkObs?` Measured peak ${Math.round(pkObs.g)} mph.`:'')+(pkFc?` Forecast peak ${Math.round(pkFc.g)} mph.`:'');
- el.innerHTML=`<div class="wplot" id="wplot"><svg class="axis" viewBox="0 0 ${W} ${H+(ribbon?DR:0)}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="${aria}">${s}${ribbon}</svg><div class="wcross" id="wcross" hidden></div></div><div class="wread" id="wread" aria-live="polite" hidden></div><div class="lg"><span><i class="ws"></i>Speed</span><span><i class="wg"></i>Gust</span><span><i class="fd"></i>Dashed = forecast</span><span><i class="bw"></i>Watch 30+</span><span><i class="ba"></i>Advisory 45+</span><span><i class="bx"></i>Warning 58+</span><span>Arrow points downwind</span></div><p class="whint">Drag sideways or hover for an hour.</p>`;
+ const hint=windHint(rg);
+ el.innerHTML=`<div class="wplot" id="wplot"><svg class="axis" viewBox="0 0 ${W} ${H+(ribbon?DR:0)}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="${aria}">${s}${ribbon}</svg><div class="wcross" id="wcross" hidden></div></div><div class="wread" id="wread" aria-live="polite" hidden></div><div class="lg"><span><i class="ws"></i>Speed</span><span><i class="wg"></i>Gust</span><span><i class="fd"></i>Dashed = forecast</span><span><i class="bw"></i>Watch 30+</span><span><i class="ba"></i>Advisory 45+</span><span><i class="bx"></i>Warning 58+</span><span>Arrow points downwind</span></div>${hint?`<p class="whint">${hint}</p>`:''}<p class="whint">Drag sideways or hover for an hour.</p>`;
  hourRows=buildRows(rg);
  syncHourUi(hourRows);
  if(inspectKey){const keep=hourRows.find(r=>r.t+'|'+r.kind===inspectKey);if(keep)showRow(keep);else hideInspect();}
