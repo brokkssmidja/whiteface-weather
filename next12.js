@@ -18,7 +18,19 @@ function icon(s,night){s=(s||'').toLowerCase();
 const hrLbl=t=>{const hh=+new Date(t).toLocaleString('en-US',{...tz,hour:'numeric',hour12:false})%24;return[String(hh%12||12),hh<12?'AM':'PM'];};
 const spd=w=>{const m=String(w||'').match(/\d+/g);return m?Math.max(...m.map(Number)):null;};
 const pill=(x,y,t,fill,fs,anc,fw)=>{const w=String(t).length*fs*0.6+6,h=fs+4,x0=anc==='end'?x-w+3:anc==='start'?x-3:x-w/2;return`<rect x="${x0.toFixed(1)}" y="${(y-fs*0.82-2).toFixed(1)}" width="${w.toFixed(1)}" height="${h}" rx="3.5" fill="#0b3d5c" fill-opacity=".88"/><text x="${x}" y="${y}" fill="${fill}" font-size="${fs}" font-weight="${fw||700}" text-anchor="${anc||'middle'}">${t}</text>`;};
-let N=+(localStorage.getItem('wfw-n12')||12);if(N!==6&&N!==12)N=12;let last=null,lastG=null,obs=null,lastW=0,painting=false;
+let N=+(localStorage.getItem('wfw-n12')||12);if(N!==6&&N!==12)N=12;let last=null,lastG=null,lastFc=null,obs=null,lastW=0,painting=false;
+function precipAmtLine(fc,hours){
+ if(!fc||!window.WFPrecipSum)return'';
+ const now=window.WFAxis?WFAxis.range().now:Date.now(),t1=now+hours*36e5;
+ const a=WFPrecipSum(fc,now,t1);
+ const snow=a.snow||0,rain=a.rain||0,ice=a.ice||0,bits=[];
+ const txt=(fc.hourly||[]).filter(h=>{const t=Date.parse(h.startTime);return t+36e5>now&&t<t1;}).map(h=>h.shortForecast||'').join(' ').toLowerCase();
+ const mixed=snow>=0.1&&/rain|shower|drizzle|thunder/.test(txt)&&/snow|sleet|wintry|flurr/.test(txt);
+ if(snow>=0.1)bits.push('❄️ '+snow.toFixed(1)+'" snow');
+ if(rain>=0.01&&(snow<0.1||mixed))bits.push(rain.toFixed(2)+'" rain');
+ if(ice>0.01)bits.push('🧊 '+ice.toFixed(2)+'" ice');
+ return bits.length?`<div class="n12amt">${bits.join(' · ')} expected</div>`:'';
+}
 const PAST=3,STN='wfmb',HOUR=36e5,MINCOL=22;
 // observed 2 m air temp (NYS Mesonet timeseries2, 5-min) — same API as measured wind
 async function loadObs(){try{const start=new Date(Date.now()-(PAST+1.5)*HOUR).toISOString().slice(0,19);
@@ -138,10 +150,10 @@ function paint(){
  if(hr.length<PAST+2){el.innerHTML='<div class="nod">Hourly forecast not available</div>';painting=false;return;}
  const fh=hr.filter(h=>!h._past),anyF=fh.some(h=>feelOf(h)!=null);
  const miss=(()=>{const errs=[];hr.filter(h=>h._past&&ok(h.temperature)).forEach(h=>{const t0=Date.parse(h.startTime),s=(obs||[]).filter(o=>o.t>=t0&&o.t<t0+HOUR);if(s.length<4)return;errs.push(Math.abs(h.temperature-s.reduce((a,o)=>a+o.v,0)/s.length));});if(errs.length<3)return '';return `Avg miss ${Math.round(errs.reduce((a,b)=>a+b,0)/errs.length)}°F`;})();
- el.innerHTML=chart(hr,frameW)+`<div class="lg"><span><i class="tp"></i>Forecast °F</span><span><i class="ob"></i>Observed (station)</span><span><i class="rn"></i>Rain %</span>${fh.some(h=>ok(h.sky))?'<span><i class="cd"></i>Cloud %</span>':''}<span><i class="fz"></i>Freezing</span><span>➤ Wind mph · g = gust</span>${anyF?'<span><i class="fl"></i>Feels like</span>':''}<span><i class="bw"></i>Watch 30+</span><span><i class="ba"></i>Advisory 45+</span><span><i class="bx"></i>Warning 58+</span></div>${miss?`<p class="whint">${miss}</p>`:''}<div class="n12x">${summary(fh)}</div>`;
+ el.innerHTML=chart(hr,frameW)+`<div class="lg"><span><i class="tp"></i>Forecast °F</span><span><i class="ob"></i>Observed (station)</span><span><i class="rn"></i>Rain %</span>${fh.some(h=>ok(h.sky))?'<span><i class="cd"></i>Cloud %</span>':''}<span><i class="fz"></i>Freezing</span><span>➤ Wind mph · g = gust</span>${anyF?'<span><i class="fl"></i>Feels like</span>':''}<span><i class="bw"></i>Watch 30+</span><span><i class="ba"></i>Advisory 45+</span><span><i class="bx"></i>Warning 58+</span></div>${miss?`<p class="whint">${miss}</p>`:''}${precipAmtLine(lastFc,N)}<div class="n12x">${summary(fh)}</div>`;
  painting=false;
 }
-window.renderNext12=function(hourly,gridT){if(hourly)last=hourly;if(gridT)lastG=gridT;if(obs===null){obs=[];loadObs();}paint();};
+window.renderNext12=function(hourly,gridT,fc){if(hourly)last=hourly;if(gridT)lastG=gridT;if(fc)lastFc=fc;if(obs===null){obs=[];loadObs();}paint();};
 document.addEventListener('click',e=>{const b=e.target.closest('#n12t button');if(!b)return;N=+b.dataset.n;localStorage.setItem('wfw-n12',N);renderNext12();});
 const n12el=$('n12');
 if(n12el&&window.ResizeObserver)new ResizeObserver(()=>{if(painting)return;const w=n12el.clientWidth;if(w>40&&Math.abs(w-lastW)>1)renderNext12();}).observe(n12el);

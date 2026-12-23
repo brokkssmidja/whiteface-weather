@@ -84,6 +84,15 @@ function summarize(fc,now){
  const r=li>=0?A[li].risk:null;
  const chill=coldChill(fc.hourly,now);
  if(chill){const n=chill.v<0?'−'+Math.abs(chill.v):String(chill.v);s+=' Wind chill '+n+'°F around '+hm(chill.t)+'.';}
+ if(typeof root.WFPrecipSum==='function'){
+  const a=root.WFPrecipSum(fc,now,now+36*H),snow=a.snow||0,rain=a.rain||0,ice=a.ice||0,bits=[];
+  const txt=(fc.hourly||[]).filter(h=>{const t=Date.parse(h.startTime);return t+H>now&&t<now+36*H;}).map(h=>h.shortForecast||'').join(' ').toLowerCase();
+  const mixed=snow>=0.5&&/rain|shower|drizzle|thunder/.test(txt)&&/snow|sleet|wintry|flurr/.test(txt);
+  if(snow>=0.5)bits.push(snow.toFixed(1)+'" snow');
+  if(rain>=0.1&&(snow<0.5||mixed))bits.push(rain.toFixed(2)+'" rain');
+  if(ice>0.01)bits.push(ice.toFixed(2)+'" ice');
+  if(bits.length)s+=' About '+bits.join(' and ')+' expected.';
+ }
  return{text:s,accent:r?r.c:null,kind:r?r.kind:null};}
 root.wxSummarize=summarize;
 if(typeof document!=='undefined'){let last=null;
