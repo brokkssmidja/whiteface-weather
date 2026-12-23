@@ -167,8 +167,63 @@ function chart(hr){
   s+=pill(xx-3,base,lab,'#5ff2ff',9,'end');
  }
  s+=A.front(rg);
- const aria='Temperature, rain and cloud on a shared clock from 24 hours ago through the NWS forecast. Cyan is measured at Whiteface Mountain Base. Gold is the forecast, including earlier hours kept on this device. The dashed line is now.';
+ const aria='Temperature, rain and cloud on a shared clock from 24 hours ago through the NWS forecast. Cyan is measured at Whiteface Mountain Base. Gold is the forecast, including earlier hours kept on this device. The dashed line is now. Drag sideways or hover for an hour.';
  return `<svg class="axis" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="${aria}"><defs><linearGradient id="tgf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd16655"/><stop offset="1" stop-color="#ffd16600"/></linearGradient><linearGradient id="tgm" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ff2ff40"/><stop offset="1" stop-color="#5ff2ff00"/></linearGradient></defs>${s}</svg>`;}
+const HOUR=36e5,TZL='America/New_York';
+const hhOf=t=>+new Date(t).toLocaleString('en-US',{timeZone:TZL,hour:'numeric',hour12:false})%24;
+const wdOf=t=>new Date(t).toLocaleString('en-US',{timeZone:TZL,weekday:'short'});
+function hourLabel(t){const hh=hhOf(t);return wdOf(t)+' '+(hh%12||12)+(hh<12?' AM':' PM');}
+function hourMeanTemp(t){
+ const obs=(window.WFTempObs||[]).filter(o=>o&&o.t>=t&&o.t<t+HOUR&&o.v!=null&&isFinite(o.v));
+ if(!obs.length)return null;
+ return obs.reduce((a,o)=>a+o.v,0)/obs.length;
+}
+function buildTempRows(fc,rg){
+ const A=window.WFAxis;if(!A||!A.hourX||!rg)return [];
+ const out=[],seen=new Set();
+ for(let t=Math.floor(rg.t0/HOUR)*HOUR;t<=Math.floor(rg.now/HOUR)*HOUR;t+=HOUR){
+  const tf=hourMeanTemp(t);if(tf==null)continue;
+  out.push({t,kind:'measured',tf,x:A.hourX('measured',t,rg)});
+ }
+ (fc&&fc.hourly||[]).forEach(h=>{
+  const t=Math.floor(Date.parse(h.startTime)/HOUR)*HOUR,key=t+'|f';
+  if(!isFinite(t)||t+HOUR<=rg.now||t>rg.t1+1000||seen.has(key))return;
+  seen.add(key);
+  const amt=window.WFPrecipSum?WFPrecipSum(fc,t,t+HOUR):{rain:0,snow:0,ice:0};
+  const pop=h.probabilityOfPrecipitation&&h.probabilityOfPrecipitation.value;
+  out.push({t,kind:'forecast',tf:h.temperature,pop:pop==null||!isFinite(+pop)?null:+pop,
+   sky:h.sky,rain:amt.rain,snow:amt.snow,ice:amt.ice,shortForecast:h.shortForecast||'',x:A.hourX('forecast',t,rg)});
+ });
+ (window.WFForecastHours?WFForecastHours(rg.t0,rg.now):[]).forEach(h=>{
+  if(h.tf==null||!isFinite(+h.tf)||h.t+HOUR>rg.now)return;
+  if(out.some(r=>r.t===h.t&&r.kind==='measured'))return;
+  if(out.some(r=>r.t===h.t))return;
+  out.push({t:h.t,kind:'forecast',tf:+h.tf,x:A.hourX('measured',h.t,rg)});
+ });
+ out.sort((a,b)=>a.t-b.t||(a.kind==='measured'?-1:1));
+ return out;
+}
+function amtTxt(row){
+ const snow=row.snow||0,rain=row.rain||0,ice=row.ice||0,txt=String(row.shortForecast||'').toLowerCase();
+ const snowy=snow>=0.1,rainy=rain>=0.01,mixed=snowy&&/rain|shower|drizzle|thunder/.test(txt),bits=[];
+ if(snowy)bits.push(snow.toFixed(1)+'" snow');
+ if(rainy&&(!snowy||mixed))bits.push(rain.toFixed(2)+'"');
+ if(ice>0.01)bits.push(ice.toFixed(2)+'" ice');
+ return bits.join(' · ');
+}
+function tempReadoutHtml(row){
+ if(!row)return '';
+ const tf=row.tf!=null&&isFinite(+row.tf)?Math.round(+row.tf)+'°':'--';
+ let bits=`<span>${tf}</span>`;
+ if(row.kind==='forecast'){
+  if(row.pop!=null&&isFinite(+row.pop))bits+=`<span>·</span><span>rain ${Math.round(+row.pop)}%</span>`;
+  if(row.sky!=null&&isFinite(+row.sky))bits+=`<span>·</span><span>cloud ${Math.round(+row.sky)}%</span>`;
+  const amt=amtTxt(row);if(amt)bits+=`<span>·</span><span>${amt}</span>`;
+ }
+ return `<div><span>${hourLabel(row.t)}</span> <span class="k">${row.kind}</span></div><div class="v">${bits}</div>`;
+}
+window.WFTempReadoutHtml=tempReadoutHtml;
+window.WFBuildTempRows=buildTempRows;
 function legend(fc){const obs=(window.WFTempObs||[]).length;
  return `<div class="lg">${obs?'<span><i class="ob"></i>Measured °F</span>':''}<span><i class="tp"></i>Forecast °F</span><span><i class="fz"></i>Freezing</span><span><i class="rn"></i>Rain %</span>${fc.hasSky?'<span><i class="cd"></i>Cloud %</span>':''}</div>`;}
 function tempHint(rg){
@@ -178,8 +233,12 @@ function tempHint(rg){
   errs.push(Math.abs(h.tf-s.reduce((a,o)=>a+o.v,0)/s.length));});
  if(errs.length<3)return '';
  return `Avg miss ${Math.round(errs.reduce((a,b)=>a+b,0)/errs.length)}°F`;}
-function drawChart(fc){const el=$('chart');if(!el||!fc||!window.WFAxis)return;const hint=tempHint(WFAxis.range());
- el.innerHTML=chart(fc.hourly)+legend(fc)+(hint?`<p class="whint">${hint}</p>`:'');}
+function drawChart(fc){const el=$('chart');if(!el||!fc||!window.WFAxis)return;const rg=WFAxis.range(),hint=tempHint(rg);
+ const svg=chart(fc.hourly);
+ if(!svg||svg.indexOf('<svg')<0){el.innerHTML=svg||'<div class="nod">No temperature data</div>';window.WFTempHourRows=[];return;}
+ window.WFTempHourRows=buildTempRows(fc,rg);
+ el.innerHTML=`<div class="wplot" id="tplot">${svg}<div class="wcross" id="tcross" hidden></div></div><div class="wread" id="tread" aria-live="polite" hidden></div>`+legend(fc)+(hint?`<p class="whint">${hint}</p>`:'')+'<p class="whint">Drag sideways or hover for an hour.</p>';
+ if(window.WFScrub)WFScrub.restore();}
 window.redrawForecastChart=function(){if(lastFc)drawChart(lastFc);};
 function render(fc,stale){lastFc=fc;try{remember(fc);}catch(e){}try{window.renderSummary&&renderSummary(fc);}catch(e){}
  window.renderNext12&&renderNext12(fc.hourly,fc.gridT,fc);

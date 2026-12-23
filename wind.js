@@ -62,6 +62,7 @@ function aggregate(samples){
  return {s,g,d,chill:windChillF(tf,s)};
 }
 function hourX(kind,t,rg){
+ rg=rg||range();
  const end=t+HOUR;
  if(kind==='measured')return xOf((t+Math.min(end,rg.now))/2,rg);
  return xOf((Math.max(t,rg.now)+end)/2,rg);
@@ -128,30 +129,61 @@ function syncHourUi(rows){
  const st=box.scrollTop,open=tog.getAttribute('aria-expanded')==='true';
  box.innerHTML=tableHtml(rows);box.hidden=!open;if(open)box.scrollTop=st;
 }
-let hourRows=[],inspectKey=null,gesture=null,touchAt=0;
-function hideInspect(){inspectKey=null;const c=$('wcross'),rd=$('wread');if(c)c.hidden=true;if(rd)rd.hidden=true;}
-function showRow(row){
- const plot=$('wplot'),cross=$('wcross'),read=$('wread');
- if(!plot||!cross||!read||!row)return;
- const pr=plot.getBoundingClientRect(),px=(row.x/W)*pr.width;
- cross.hidden=false;cross.style.left=px+'px';cross.classList.toggle('meas',row.kind==='measured');
- read.hidden=false;read.innerHTML=readoutHtml(row);
- inspectKey=row.t+'|'+row.kind;
-}
-function pickRow(vbX){
- if(!hourRows.length)return null;
- const rg=range(),side=vbX<xOf(rg.now,rg)?'measured':'forecast';
- let pool=hourRows.filter(r=>r.kind===side);if(!pool.length)pool=hourRows;
+let hourRows=[],inspectKey=null,inspectX=null,gesture=null,touchAt=0;
+function tempRows(){return window.WFTempHourRows||[];}
+function hideBadge(crossId,readId){const c=$(crossId),rd=$(readId);if(c)c.hidden=true;if(rd)rd.hidden=true;}
+function hideInspect(){inspectKey=null;inspectX=null;hideBadge('wcross','wread');hideBadge('tcross','tread');}
+function pickRow(rows,vbX,rg){
+ if(!rows||!rows.length)return null;
+ rg=rg||range();
+ const side=vbX<xOf(rg.now,rg)?'measured':'forecast';
+ let pool=rows.filter(r=>r.kind===side);if(!pool.length)pool=rows;
  let best=pool[0],bd=Math.abs(pool[0].x-vbX);
  pool.forEach(r=>{const d=Math.abs(r.x-vbX);if(d<bd){best=r;bd=d;}});
  return best;
 }
-function showAt(clientX){
- const plot=$('wplot');if(!plot)return;
- const r=plot.getBoundingClientRect();if(r.width<10)return;
- const rel=Math.min(1,Math.max(0,(clientX-r.left)/r.width));
- const row=pickRow(rel*W);if(row)showRow(row);
+function rowForHour(rows,t,kind){
+ if(!rows||!rows.length)return null;
+ return rows.find(r=>r.t===t&&r.kind===kind)||rows.find(r=>r.t===t)||null;
 }
+function placeCross(plotId,crossId,vbX,kind){
+ const plot=$(plotId),cross=$(crossId);if(!plot||!cross)return;
+ const pr=plot.getBoundingClientRect();if(pr.width<10)return;
+ cross.hidden=false;cross.style.left=((vbX/W)*pr.width)+'px';cross.classList.toggle('meas',kind==='measured');
+}
+function showRead(readId,html){
+ const read=$(readId);if(!read)return;
+ if(!html){read.hidden=true;read.innerHTML='';return;}
+ read.hidden=false;read.innerHTML=html;
+}
+function showShared(t,kind,vbX){
+ inspectKey=t+'|'+kind;inspectX=vbX;
+ const wrow=rowForHour(hourRows,t,kind)||pickRow(hourRows,vbX);
+ const trow=rowForHour(tempRows(),t,kind)||pickRow(tempRows(),vbX);
+ placeCross('wplot','wcross',vbX,kind);
+ placeCross('tplot','tcross',vbX,kind);
+ showRead('wread',wrow?readoutHtml(wrow):'');
+ showRead('tread',trow&&window.WFTempReadoutHtml?WFTempReadoutHtml(trow):'');
+}
+function restoreInspect(){
+ if(!inspectKey)return;
+ const cut=inspectKey.lastIndexOf('|'),t=+inspectKey.slice(0,cut),kind=inspectKey.slice(cut+1);
+ if(!isFinite(t)){hideInspect();return;}
+ const rg=range(),row=rowForHour(hourRows,t,kind)||rowForHour(tempRows(),t,kind);
+ const side=kind==='measured'||t+HOUR<=rg.now?'measured':'forecast';
+ showShared(t,kind,row?row.x:hourX(side,t,rg));
+}
+function showAtPlot(plot,clientX){
+ if(!plot)return;
+ const r=plot.getBoundingClientRect();if(r.width<10)return;
+ const rel=Math.min(1,Math.max(0,(clientX-r.left)/r.width)),vbX=rel*W;
+ const rows=plot.id==='tplot'?tempRows():hourRows;
+ const row=pickRow(rows.length?rows:(hourRows.length?hourRows:tempRows()),vbX);
+ if(row)showShared(row.t,row.kind,row.x);
+}
+function linePx(vbX,plotWidth){return (vbX/W)*plotWidth;}
+window.WFScrub={hourX,pickRow,rowForHour,showAtPlot,showShared,hide:hideInspect,restore:restoreInspect,linePx,hourLabel,
+ get inspectKey(){return inspectKey;},get inspectX(){return inspectX;}};
 // Arrows point downwind. The letter under each arrow is the direction the wind comes from.
 function dirRibbon(obs,fc,rg,x){
  // Chips are ~14px wide, so arrows stay at least minGap apart. A letter is drawn only when it clears the previous one.
@@ -288,7 +320,7 @@ function front(rg){
  s+=`<text x="${fc.toFixed(1)}" y="${H-8}" fill="#ffffffc4" font-size="8.5" font-weight="600" text-anchor="middle">forecast</text>`;
  return s;
 }
-window.WFAxis={W,H,T,B,L,R,padL:L,padR:R,get mode(){return mode;},syncNow,setForecastEnd,setMode,range,windRange,x:xOf,back,grid,front,stretch,pill};
+window.WFAxis={W,H,T,B,L,R,padL:L,padR:R,get mode(){return mode;},syncNow,setForecastEnd,setMode,range,windRange,x:xOf,hourX,back,grid,front,stretch,pill};
 
 function syncChrome(){
  document.querySelectorAll('#spant button, #wspant button').forEach(b=>{
@@ -474,7 +506,7 @@ function drawWind(){
  el.innerHTML=`<div class="wplot" id="wplot"><svg class="axis" viewBox="0 0 ${W} ${H+(ribbon?DR:0)}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="${aria}">${s}${ribbon}</svg><div class="wcross" id="wcross" hidden></div></div><div class="wread" id="wread" aria-live="polite" hidden></div><div class="lg"><span><i class="ws"></i>Speed</span><span><i class="wg"></i>Gust</span><span><i class="fd"></i>Dashed = forecast</span><span><i class="bw"></i>Watch 30+</span><span><i class="ba"></i>Advisory 45+</span><span><i class="bx"></i>Warning 58+</span><span>Arrow points downwind</span></div>${hint?`<p class="whint">${hint}</p>`:''}<p class="whint">Drag sideways or hover for an hour.</p>`;
  hourRows=buildRows(rg);
  syncHourUi(hourRows);
- if(inspectKey){const keep=hourRows.find(r=>r.t+'|'+r.kind===inspectKey);if(keep)showRow(keep);else hideInspect();}
+ if(inspectKey)restoreInspect();
  windNotes();
 }
 window.redrawWind=drawWind;
@@ -513,39 +545,43 @@ window.renderWindFc=function(hr){
  badge(fcPts);drawWind();
 };
 document.addEventListener('click',e=>{const b=e.target.closest('#spant button, #wspant button');if(!b)return;setMode(b.dataset.span);});
-const plotHost=$('wchart');
-if(plotHost){
+function bindPlotHost(plotHost){
+ if(!plotHost)return;
  plotHost.addEventListener('pointerdown',e=>{
   if(e.pointerType!=='mouse')touchAt=Date.now();
-  if(e.pointerType==='mouse'||!e.target.closest('#wplot'))return;
-  gesture={id:e.pointerId,x:e.clientX,y:e.clientY,mode:null};
+  const plot=e.target.closest('.wplot');
+  if(e.pointerType==='mouse'||!plot)return;
+  gesture={id:e.pointerId,x:e.clientX,y:e.clientY,mode:null,plot};
  });
  plotHost.addEventListener('pointermove',e=>{
   if(e.pointerType!=='mouse')touchAt=Date.now();
-  if(e.pointerType==='mouse'){if(Date.now()-touchAt<900)return;if(e.target.closest('#wplot'))showAt(e.clientX);return;}
+  if(e.pointerType==='mouse'){if(Date.now()-touchAt<900)return;const plot=e.target.closest('.wplot');if(plot)showAtPlot(plot,e.clientX);return;}
   if(!gesture||gesture.id!==e.pointerId)return;
   const dx=e.clientX-gesture.x,dy=e.clientY-gesture.y;
   if(!gesture.mode){if(Math.hypot(dx,dy)<8)return;gesture.mode=Math.abs(dx)>=Math.abs(dy)?'x':'y';if(gesture.mode!=='x')return;}
   if(gesture.mode!=='x')return;
-  const plot=$('wplot');if(plot&&!plot.hasPointerCapture(e.pointerId)){try{plot.setPointerCapture(e.pointerId);}catch(err){}}
-  e.preventDefault();showAt(e.clientX);
+  const plot=gesture.plot;if(plot&&!plot.hasPointerCapture(e.pointerId)){try{plot.setPointerCapture(e.pointerId);}catch(err){}}
+  e.preventDefault();showAtPlot(plot,e.clientX);
  },{passive:false});
  plotHost.addEventListener('pointerup',e=>{
   if(e.pointerType!=='mouse')touchAt=Date.now();
   if(e.pointerType==='mouse'||!gesture||gesture.id!==e.pointerId)return;
-  if(gesture.mode==='x'||(gesture.mode!=='y'&&e.target.closest('#wplot')))showAt(e.clientX);
+  if(gesture.mode==='x'||(gesture.mode!=='y'&&e.target.closest('.wplot')))showAtPlot(gesture.plot,e.clientX);
   gesture=null;
  });
  plotHost.addEventListener('pointercancel',e=>{if(gesture&&gesture.id===e.pointerId)gesture=null;});
  plotHost.addEventListener('pointerout',e=>{
   if(e.pointerType!=='mouse'||Date.now()-touchAt<900)return;
-  const plot=$('wplot'),rel=e.relatedTarget;
+  const plot=plotHost.querySelector('.wplot'),rel=e.relatedTarget;
   if(plot&&(!rel||!plot.contains(rel)))hideInspect();
  });
 }
+bindPlotHost($('wchart'));
+bindPlotHost($('chart'));
 document.addEventListener('pointerdown',e=>{
  if(e.pointerType==='mouse')return;
- const plot=$('wplot');if(plot&&!plot.contains(e.target))hideInspect();
+ const plots=[$('wplot'),$('tplot')].filter(Boolean);
+ if(plots.length&&!plots.some(p=>p.contains(e.target)))hideInspect();
 });
 document.addEventListener('click',e=>{
  const b=e.target.closest('#whourtog');if(!b)return;
