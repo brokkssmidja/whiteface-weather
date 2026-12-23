@@ -140,7 +140,7 @@ function showRow(row){
 }
 function pickRow(vbX){
  if(!hourRows.length)return null;
- const rg=windRange(),side=vbX<xOf(rg.now,rg)?'measured':'forecast';
+ const rg=range(),side=vbX<xOf(rg.now,rg)?'measured':'forecast';
  let pool=hourRows.filter(r=>r.kind===side);if(!pool.length)pool=hourRows;
  let best=pool[0],bd=Math.abs(pool[0].x-vbX);
  pool.forEach(r=>{const d=Math.abs(r.x-vbX);if(d<bd){best=r;bd=d;}});
@@ -155,36 +155,19 @@ function showAt(clientX){
 // Arrows point downwind. The letter under each arrow is the direction the wind comes from.
 function dirRibbon(obs,fc,rg,x){
  // Chips are ~14px wide, so arrows stay at least minGap apart. A letter is drawn only when it clears the previous one.
- // In the 2-day window the measured side is narrow, so a 3-letter name (SSW, WSW) needs the arrow itself
- // dropped until the label has room. Otherwise "SSW" and "W" paint as one word.
- const minGap=18,maxGap=rg.mode==='2d'?44:rg.mode==='48h'?50:36,zoom=rg.mode==='2d';
- const labW=name=>name.length*8+4;
- const labBox=(xx,name)=>{
-  const w=labW(name);let x0=xx-w/2;
-  if(x0<22)x0=22;if(x0+w>W-2)x0=W-2-w;
-  return {x0,w};
- };
+ const minGap=18,maxGap=rg.mode==='48h'?50:36;
  const xm=t=>x(Math.min(t,rg.now)),xf=t=>x(Math.max(t,rg.now));
  const raw=hourDirs(obs,rg.t0,rg.now).map(p=>({p,xx:xm(p.t)}))
   .concat((fc||[]).filter(p=>ok(p.d)&&p.t>=rg.now-HOUR&&p.t<=rg.t1+HOUR).map(p=>({p,xx:xf(p.t)})));
  raw.sort((a,b)=>a.xx-b.xx||a.p.t-b.p.t);
  const kept=[];
- let lastRight=-1e9;
  raw.forEach(it=>{
   if(it.xx<L+10||it.xx>W-R-10)return;
   const name=fromName(it.p.d);
-  if(!kept.length){
-   if(zoom){const box=labBox(it.xx,name);it.box=box;lastRight=box.x0+box.w;}
-   kept.push(it);return;
-  }
+  if(!kept.length){kept.push(it);return;}
   const prev=kept[kept.length-1],gap=it.xx-prev.xx;
   if(gap<minGap)return;
   if(name===fromName(prev.p.d)&&gap<maxGap)return;
-  if(zoom){
-   const box=labBox(it.xx,name);
-   if(box.x0<lastRight+4)return;
-   it.box=box;lastRight=box.x0+box.w;
-  }
   kept.push(it);
  });
  if(!kept.length)return '';
@@ -192,40 +175,36 @@ function dirRibbon(obs,fc,rg,x){
  let s=`<rect x="0" y="${H}" width="${W}" height="${DR}" fill="rgba(255,255,255,0.04)"/>`;
  s+=`<text x="2" y="${H+27}" fill="#ffffff99" font-size="7.5" font-weight="600" text-anchor="start">from</text>`;
  s+=`<line x1="${xn.toFixed(1)}" x2="${xn.toFixed(1)}" y1="${H}" y2="${H+DR-1}" stroke="#f4f8ff" stroke-width="1.15" stroke-dasharray="3 2.5"/>`;
- let lastLabX=-1e9;
+ let lastLabX=22;
  kept.forEach(it=>{
   const name=fromName(it.p.d),to=fromName(it.p.d+180),rot=((it.p.d+180)%360+360)%360;
   const spd=ok(it.p.g)?it.p.g:ok(it.p.s)?it.p.s:0;
   const col=spd>=58?'#ff6b6b':spd>=45?'#ff9f43':spd>=30?'#ffd166':'#f4f8ff';
   const whenTxt=new Date(it.p.t).toLocaleString('en-US',{timeZone:TZ,weekday:'short',hour:'numeric'});
   s+=`<g transform="translate(${it.xx.toFixed(1)},${H+12})"><title>From ${name}, blowing toward ${to} · ${whenTxt}. Arrow points downwind.</title><circle r="6.6" fill="#0b3d5c"/><g transform="rotate(${rot.toFixed(0)})"><path d="M0,-5.6 L3.05,2.9 L0,1.05 L-3.05,2.9 Z" fill="${col}"/></g></g>`;
-  if(it.box){
-   s+=`<text x="${it.box.x0.toFixed(1)}" y="${H+28}" fill="${col}" font-size="8" font-weight="700" text-anchor="start">${name}</text>`;
-   return;
-  }
-  const labGap=name.length>=3?22:16;
-  if(it.xx-lastLabX>=labGap){
-   const anc=it.xx<L+16?'start':it.xx>W-R-16?'end':'middle';
+  const labW=name.length*6.4+2;
+  const anc=it.xx<L+16?'start':it.xx>W-R-16?'end':'middle';
+  const x0=anc==='start'?it.xx:anc==='end'?it.xx-labW:it.xx-labW/2;
+  const onNow=x0<xn+2&&x0+labW>xn-2;
+  if(!onNow&&x0>=lastLabX+3){
    s+=`<text x="${it.xx.toFixed(1)}" y="${H+28}" fill="${col}" font-size="8" font-weight="700" text-anchor="${anc}">${name}</text>`;
-   lastLabX=it.xx;
+   lastLabX=x0+labW;
   }
  });
  return s;
 }
 
-// Shared time axis for the temperature chart (and anything else still on it).
+// Shared time axis for the temperature and wind charts (and anything else still on it).
 // Week view is piecewise: the last 24 h (PAST of the width) is stretched
 // about 3× versus the following forecast days, so a phone can still show
-// the measured trace and the week on one line. 48 h view is linear.
-// The wind chart has its own window: 8 day uses this week scale, 2 day is a
-// linear close-up (12 h measured, 36 h of forecast) and does not move the
-// temperature chart. Fixed gutters, wide enough for the widest tick ("100"
-// on the left, "100%" on the right) so the charts share one plot box.
+// the measured trace and the week on one line. 48 h view is linear, 24 h
+// either side of now, so "now" sits at the middle of the plot.
+// Both charts use this same domain and x(t). Fixed gutters, wide enough
+// for the widest tick ("100" on the left, "100%" on the right) so the
+// charts share one plot box and the dashed now line lines up vertically.
 const W=400,H=196,T=16,B=40,L=38,R=46,PAST=0.38;
 let mode='week',fcEnd=0,synced=0;
 try{const s=localStorage.getItem('wfw-span');if(s==='48h'||s==='week')mode=s;}catch(e){}
-let wspan='8d';
-try{const s=localStorage.getItem('wfw-wspan');if(s==='2d'||s==='8d')wspan=s;}catch(e){}
 function syncNow(){synced=Math.floor(Date.now()/60000)*60000;return synced;}
 function setForecastEnd(t){if(t>0&&isFinite(t)){fcEnd=t;syncChrome();}}
 function range(){
@@ -234,12 +213,7 @@ function range(){
  const t1=fcEnd>now+36*HOUR?fcEnd:now+7*DAY;
  return{t0:now-24*HOUR,t1,now,mode};
 }
-function windRange(){
- const now=synced||syncNow();
- if(wspan==='2d')return{t0:now-12*HOUR,t1:now+36*HOUR,now,mode:'2d'};
- const t1=fcEnd>now+36*HOUR?fcEnd:now+7*DAY;
- return{t0:now-24*HOUR,t1,now,mode:'week'};
-}
+function windRange(){return range();}
 function stretch(rg){
  rg=rg||range();if(rg.mode!=='week')return 1;
  const pastH=(rg.now-rg.t0)/HOUR,futH=(rg.t1-rg.now)/HOUR,linear=pastH/(pastH+futH);
@@ -247,7 +221,7 @@ function stretch(rg){
 }
 function xOf(t,rg){
  const plot=W-L-R;
- if(rg.mode==='48h'||rg.mode==='2d'){const u=(t-rg.t0)/(rg.t1-rg.t0||1);return L+Math.min(1,Math.max(0,u))*plot;}
+ if(rg.mode==='48h'){const u=(t-rg.t0)/(rg.t1-rg.t0||1);return L+Math.min(1,Math.max(0,u))*plot;}
  if(t<=rg.now){const u=(t-rg.t0)/(rg.now-rg.t0||1);return L+Math.min(1,Math.max(0,u))*plot*PAST;}
  const u=(t-rg.now)/(rg.t1-rg.now||1);return L+plot*PAST+Math.min(1,Math.max(0,u))*plot*(1-PAST);
 }
@@ -272,7 +246,7 @@ function grid(rg){
  const yb=H-B,xn=xOf(rg.now,rg);let s='';
  ticks(rg).forEach(tk=>{
   const xx=xOf(tk.t,rg);if(xx<L-1||xx>W-R+1||Math.abs(xx-xn)<3)return;
-  const midnight=tk.hh===0,show=rg.mode==='2d'?tk.hh%3===0:rg.mode==='48h'?tk.hh%6===0:tk.t<rg.now?tk.hh%6===0:midnight||tk.hh===12;
+  const midnight=tk.hh===0,show=rg.mode==='48h'?tk.hh%6===0:tk.t<rg.now?tk.hh%6===0:midnight||tk.hh===12;
   if(!show)return;
   s+=`<line x1="${xx.toFixed(1)}" x2="${xx.toFixed(1)}" y1="${T}" y2="${yb}" stroke="${midnight?'#ffffff55':'#ffffff1c'}" ${midnight?'stroke-dasharray="2 3"':''}/>`;
  });
@@ -288,12 +262,11 @@ function front(rg){
  if(rg.mode==='week')s+=pill(xn,yb+14,Math.round(stretch(rg))+'×','#fff',8);
  // time labels — skip any that would collide, and anything sitting on "now"
  let last=-1e9;
- const labs=[],gap=rg.mode==='2d'?17:26,nowClear=rg.mode==='2d'?11:18,edge=rg.mode==='2d'?8:14;
+ const labs=[],gap=26,nowClear=18,edge=14;
  ticks(rg).forEach(tk=>{
   const inPast=tk.t<rg.now-HOUR/2;
   let text=null;
-  if(rg.mode==='2d'){if(tk.hh%3===0)text=tk.hh===0?wdOf(tk.t):clk(tk.hh);}
-  else if(rg.mode==='48h'){if(tk.hh%6===0)text=tk.hh===0?wdOf(tk.t):clk(tk.hh);}
+  if(rg.mode==='48h'){if(tk.hh%6===0)text=tk.hh===0?wdOf(tk.t):clk(tk.hh);}
   else if(inPast){if(tk.hh%6===0)text=tk.hh===0?wdOf(tk.t):clk(tk.hh);}
   else if(tk.hh===0)text=wdOf(tk.t);
   if(!text)return;
@@ -315,30 +288,15 @@ function front(rg){
  s+=`<text x="${fc.toFixed(1)}" y="${H-8}" fill="#ffffffc4" font-size="8.5" font-weight="600" text-anchor="middle">forecast</text>`;
  return s;
 }
-window.WFAxis={W,H,T,B,L,R,get mode(){return mode;},syncNow,setForecastEnd,range,x:xOf,back,grid,front,stretch,pill};
+window.WFAxis={W,H,T,B,L,R,padL:L,padR:R,get mode(){return mode;},syncNow,setForecastEnd,setMode,range,windRange,x:xOf,back,grid,front,stretch,pill};
 
 function syncChrome(){
- document.querySelectorAll('#spant button').forEach(b=>{
+ document.querySelectorAll('#spant button, #wspant button').forEach(b=>{
   const on=b.dataset.span===mode;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on?'true':'false');
  });
  const note=$('scalenote');if(!note)return;
  if(mode==='48h')note.textContent='Close-up, one even scale: 24 hours ago through 24 hours ahead. The dashed line is now.';
  else note.textContent='Shaded 24 h is stretched about '+Math.round(stretch())+'×; the dashed line is now.';
-}
-function syncWindChrome(){
- document.querySelectorAll('#wspant button').forEach(b=>{
-  const on=b.dataset.wspan===wspan;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on?'true':'false');
- });
-}
-function setWindSpan(m){
- if(m!=='2d'&&m!=='8d')return;
- wspan=m;try{localStorage.setItem('wfw-wspan',wspan);}catch(e){}
- syncNow();syncWindChrome();drawWind();
- const box=$('whours'),tog=$('whourtog');
- if(!box||!tog||tog.getAttribute('aria-expanded')!=='true')return;
- const now=box.querySelector('tr.now');if(!now)return;
- const top=now.getBoundingClientRect().top-box.getBoundingClientRect().top+box.scrollTop;
- box.scrollTop=Math.max(0,top-box.clientHeight/2+now.offsetHeight/2);
 }
 function setMode(m){
  if(m!=='48h'&&m!=='week')return;
@@ -347,6 +305,11 @@ function setMode(m){
  window.redrawForecastChart&&window.redrawForecastChart();
  drawWind();
  window.renderNext12&&window.renderNext12();
+ const box=$('whours'),tog=$('whourtog');
+ if(!box||!tog||tog.getAttribute('aria-expanded')!=='true')return;
+ const now=box.querySelector('tr.now');if(!now)return;
+ const top=now.getBoundingClientRect().top-box.getBoundingClientRect().top+box.scrollTop;
+ box.scrollTop=Math.max(0,top-box.clientHeight/2+now.offsetHeight/2);
 }
 
 let obsPts=null,fcPts=null,obsError='';
@@ -375,7 +338,7 @@ function boxesOverlap(a,b){return a.x0<b.x0+b.w+4&&a.x0+a.w+4>b.x0&&a.top<b.top+
 function drawWind(){
  const el=$('wchart');if(!el)return;
  if(!obsPts&&!fcPts){if(obsError)el.innerHTML='<div class="nod">No wind data available</div>';syncHourUi([]);return;}
- const rg=windRange(),x=t=>xOf(t,rg),yb=H-B;
+ const rg=range(),x=t=>xOf(t,rg),yb=H-B;
  const obs=(obsPts||[]).filter(p=>p.t>=rg.t0-HOUR&&p.t<=rg.now+6e4);
  const fc=(fcPts||[]).filter(p=>p.t>=rg.now-HOUR&&p.t<=rg.t1+HOUR);
  // Archived hours are the forecast as issued; the live forecast covers the open hour and ahead.
@@ -423,17 +386,23 @@ function drawWind(){
  const xn=x(rg.now);
  const placed=[];
  const traces=traceSegs(obs,xm,'g').concat(traceSegs(obs,xm,'s'),traceSegs(fcAll,xF,'g'),traceSegs(fcAll,xF,'s'));
- // band names stay in the corner unless a line runs through them
+ // band names stay off the traces and off the dashed now line
  let ly=T+11;
+ const crossesNow=box=>box.x0<xn+3&&box.x0+box.w>xn-3;
  for(let i=BANDS.length-1;i>=0;i--){const b=BANDS[i];if(b.lo>=mx)continue;
-  const text=b.name+' '+b.lbl,fs=8,tw=text.length*fs*0.56+2,th=fs+3;
-  let spot=null;
-  for(let ybse=ly;ybse<ly+40&&!spot;ybse+=4){
-   for(let xEnd=W-R-3;xEnd>L+tw+6&&!spot;xEnd-=8){
-    const box={x0:xEnd-tw,top:ybse-fs-1,w:tw,h:th};
-    if(box.top<T||placed.some(p=>boxesOverlap(p,box))||coversLine(box,-1e4,-1e4))continue;
-    spot={xEnd,ybse,box};
+  const fs=8,th=fs+3;
+  const candidates=[b.name+' '+b.lbl,b.name+' '+b.lo+'+'];
+  let spot=null,text=candidates[0];
+  for(const cand of candidates){
+   const tw=cand.length*fs*0.56+2;
+   for(let ybse=ly;ybse<yb-6&&!spot;ybse+=4){
+    for(let xEnd=W-R-3;xEnd>L+tw+6&&!spot;xEnd-=8){
+     const box={x0:xEnd-tw,top:ybse-fs-1,w:tw,h:th};
+     if(box.top<T||crossesNow(box)||placed.some(p=>boxesOverlap(p,box))||coversLine(box,-1e4,-1e4))continue;
+     spot={xEnd,ybse,box};text=cand;
+    }
    }
+   if(spot)break;
   }
   if(!spot)continue;
   s+=`<text x="${spot.xEnd}" y="${spot.ybse}" fill="${b.c}" font-size="${fs}" font-weight="600" text-anchor="end">${text}</text>`;
@@ -464,6 +433,7 @@ function drawWind(){
   for(let top=yLo;top<=yHi;top+=5){
    for(let x0=xLo;x0<=xHi;x0+=5){
     const box={x0,top,w,h};
+    if(box.x0<xn+3&&box.x0+box.w>xn-3)continue;
     if(placed.some(b=>boxesOverlap(b,box))||coversLine(box,px,py))continue;
     const cx=x0+w/2,cy=top+h/2;
     let d=Math.hypot(cx-px,cy-py);
@@ -498,7 +468,7 @@ function drawWind(){
  addPeak(pkObs,'measured',xm);
  addPeak(pkFc,'forecast',xf);
  const ribbon=dirRibbon(obs,fc,rg,x);
- const aria=(rg.mode==='2d'?'Wind from 12 hours ago through 36 hours ahead.':'Wind on a shared clock from 24 hours ago to the end of the forecast.')+' Solid lines are WFMB measurements. Dashed lines are the NWS forecast, including earlier hours kept on this device. Arrows point downwind and the letter under each one is where the wind comes from.'
+ const aria=(rg.mode==='48h'?'Wind from 24 hours ago through 24 hours ahead.':'Wind on a shared clock from 24 hours ago to the end of the forecast.')+' Solid lines are WFMB measurements. Dashed lines are the NWS forecast, including earlier hours kept on this device. Arrows point downwind and the letter under each one is where the wind comes from.'
   +(pkObs?` Measured peak ${Math.round(pkObs.g)} mph.`:'')+(pkFc?` Forecast peak ${Math.round(pkFc.g)} mph.`:'');
  const hint=windHint(rg);
  el.innerHTML=`<div class="wplot" id="wplot"><svg class="axis" viewBox="0 0 ${W} ${H+(ribbon?DR:0)}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="${aria}">${s}${ribbon}</svg><div class="wcross" id="wcross" hidden></div></div><div class="wread" id="wread" aria-live="polite" hidden></div><div class="lg"><span><i class="ws"></i>Speed</span><span><i class="wg"></i>Gust</span><span><i class="fd"></i>Dashed = forecast</span><span><i class="bw"></i>Watch 30+</span><span><i class="ba"></i>Advisory 45+</span><span><i class="bx"></i>Warning 58+</span><span>Arrow points downwind</span></div>${hint?`<p class="whint">${hint}</p>`:''}<p class="whint">Drag sideways or hover for an hour.</p>`;
@@ -542,8 +512,7 @@ window.renderWindFc=function(hr){
  if(fcPts.length)setForecastEnd(fcPts[fcPts.length-1].t);
  badge(fcPts);drawWind();
 };
-document.addEventListener('click',e=>{const b=e.target.closest('#spant button');if(!b)return;setMode(b.dataset.span);});
-document.addEventListener('click',e=>{const b=e.target.closest('#wspant button');if(!b)return;setWindSpan(b.dataset.wspan);});
+document.addEventListener('click',e=>{const b=e.target.closest('#spant button, #wspant button');if(!b)return;setMode(b.dataset.span);});
 const plotHost=$('wchart');
 if(plotHost){
  plotHost.addEventListener('pointerdown',e=>{
@@ -587,7 +556,7 @@ document.addEventListener('click',e=>{
  const top=now.getBoundingClientRect().top-box.getBoundingClientRect().top+box.scrollTop;
  box.scrollTop=Math.max(0,top-box.clientHeight/2+now.offsetHeight/2);
 });
-syncChrome();syncWindChrome();
+syncChrome();
 setTimeout(measured,200);setInterval(measured,5*60*1000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)measured();});
 })();
