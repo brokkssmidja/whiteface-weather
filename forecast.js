@@ -1,5 +1,5 @@
 (function(){
-const DEF={lat:44.3932,lon:-73.8588},TTL=30*60*1000,KEY='wfw-fc3',ARCH='wfw-fca',KEEP=48*36e5;
+const DEF={lat:44.3932,lon:-73.8588},TTL=30*60*1000,KEY='wfw-fc4',ARCH='wfw-fca',AKEY='wfw-al1',KEEP=48*36e5;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function icon(s,night){s=(s||'').toLowerCase();
@@ -13,6 +13,21 @@ function dur(s){const m=/P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?/.exec(s)||[];r
 function gridHours(g,k){const o={};(g?.properties?.[k]?.values||[]).forEach(v=>{const[a,b]=v.validTime.split('/'),t0=Date.parse(a),n=Math.max(1,Math.round(dur(b)/36e5));
  for(let q=0;q<n;q++)o[t0+q*36e5]=v.value;});return o;}
 const skyHours=g=>gridHours(g,'skyCover');
+function toInches(v,uom){if(v==null||!isFinite(+v))return 0;const u=String(uom||'');if(/\bin\b|inch/.test(u)&&!/min/.test(u))return +v;return +v/25.4;}
+function gridAmt(g,k){const layer=g?.properties?.[k],uom=layer?.uom;return (layer?.values||[]).map(v=>{
+ const [a,b]=String(v.validTime||'').split('/'),t0=Date.parse(a),ms=dur(b||'PT1H');
+ return {t0,t1:t0+ms,v:toInches(v.value,uom)};}).filter(x=>isFinite(x.t0)&&x.t1>x.t0);}
+function sumAmt(iv,t0,t1){if(!iv||!iv.length||!(t1>t0))return 0;let s=0;
+ for(const x of iv){const a=Math.max(x.t0,t0),b=Math.min(x.t1,t1);if(b>a)s+=x.v*(b-a)/(x.t1-x.t0);}
+ return s;}
+window.WFPrecipSum=function(fc,t0,t1){return{rain:sumAmt(fc?.qpfIv,t0,t1),snow:sumAmt(fc?.snowIv,t0,t1),ice:sumAmt(fc?.iceIv,t0,t1)};};
+function amtBit(p){if(!p)return'';
+ const snow=p.snow||0,rain=p.qpf||0,ice=p.ice||0,txt=String(p.shortForecast||'').toLowerCase();
+ const snowy=snow>=0.1,rainy=rain>=0.01,mixed=snowy&&/rain|shower|drizzle|thunder/.test(txt),bits=[];
+ if(snowy)bits.push('❄️ '+snow.toFixed(1)+'"');
+ if(rainy&&(!snowy||mixed))bits.push(rain.toFixed(2)+'"');
+ if(ice>0.01)bits.push('🧊 '+ice.toFixed(2)+'"');
+ return bits.length?`<div class="amt">${bits.join(' · ')}</div>`:'';}
 const WDIR={N:0,NNE:22.5,NE:45,ENE:67.5,E:90,ESE:112.5,SE:135,SSE:157.5,S:180,SSW:202.5,SW:225,WSW:247.5,W:270,WNW:292.5,NW:315,NNW:337.5};
 const OPP={N:'S',NNE:'SSW',NE:'SW',ENE:'WSW',E:'W',ESE:'WNW',SE:'NW',SSE:'NNW',S:'N',SSW:'NNE',SW:'NE',WSW:'ENE',W:'E',WNW:'ESE',NW:'SE',NNW:'SSE'};
 function windBit(p){
@@ -37,7 +52,10 @@ async function getFc(){
  for(const k in gtR)if(gtR[k]!=null)gridT[k]=Math.round(/degF/.test(gtU)?gtR[k]:gtR[k]*9/5+32);
  for(const k in wsR){const v=mphOf(wsR[k],wk);if(v!=null)gridW[k]=v;}
  for(const k in gu){const v=mphOf(gu[k],gk);if(v!=null)gridG[k]=v;}
- return{at:Date.now(),daily:d.properties.periods,hourly,gridT,gridW,gridG,hasSky:!!g&&Object.keys(sk).length>0};}
+ const qpfIv=gridAmt(g,'quantitativePrecipitation'),snowIv=gridAmt(g,'snowfallAmount'),iceIv=gridAmt(g,'iceAccumulation');
+ (d.properties.periods||[]).forEach(p=>{const t0=Date.parse(p.startTime),t1=Date.parse(p.endTime);
+  p.qpf=sumAmt(qpfIv,t0,t1);p.snow=sumAmt(snowIv,t0,t1);p.ice=sumAmt(iceIv,t0,t1);});
+ return{at:Date.now(),daily:d.properties.periods,hourly,gridT,gridW,gridG,qpfIv,snowIv,iceIv,hasSky:!!g&&Object.keys(sk).length>0};}
 // NWS only keeps the current cycle, so each hour's forecast is saved here until it
 // starts, then left alone. Measurements are never written. Oldest hours fall off.
 const num=v=>v==null||!isFinite(+v)?null:+v;
@@ -69,7 +87,7 @@ try{window.WFForecastArchive=loadArch();}catch(e){window.WFForecastArchive={};}
 function part(p,lbl){if(!p)return`<div class="pt"><div class="pl">${lbl}</div><div class="t">—</div></div>`;
  const pp=p.probabilityOfPrecipitation?.value||0;
  return`<div class="pt"><div class="pl">${esc(p.name)}</div><div class="i">${icon(p.shortForecast,!p.isDaytime)}</div>
-  <div class="hl${p.isDaytime?'':' lo'}">${p.temperature}°</div><div class="pp">💧 ${pp}%</div>${windBit(p)}<div class="t">${esc(p.shortForecast)}</div></div>`;}
+  <div class="hl${p.isDaytime?'':' lo'}">${p.temperature}°</div><div class="pp">💧 ${pp}%</div>${amtBit(p)}${windBit(p)}<div class="t">${esc(p.shortForecast)}</div></div>`;}
 function days(per){
  const out=[];let i=0;
  while(i<per.length){const p=per[i];
@@ -164,7 +182,7 @@ function drawChart(fc){const el=$('chart');if(!el||!fc||!window.WFAxis)return;co
  el.innerHTML=chart(fc.hourly)+legend(fc)+(hint?`<p class="whint">${hint}</p>`:'');}
 window.redrawForecastChart=function(){if(lastFc)drawChart(lastFc);};
 function render(fc,stale){lastFc=fc;try{remember(fc);}catch(e){}try{window.renderSummary&&renderSummary(fc);}catch(e){}
- window.renderNext12&&renderNext12(fc.hourly,fc.gridT);
+ window.renderNext12&&renderNext12(fc.hourly,fc.gridT,fc);
  if(window.WFAxis){if(fc.hourly&&fc.hourly.length)WFAxis.setForecastEnd(Date.parse(fc.hourly[fc.hourly.length-1].startTime));WFAxis.syncNow();}
  window.renderWindFc&&renderWindFc(fc.hourly);
  $('days').innerHTML=days(fc.daily);drawChart(fc);
@@ -172,11 +190,56 @@ function render(fc,stale){lastFc=fc;try{remember(fc);}catch(e){}try{window.rende
 let busy=false;
 window.loadForecast=async function(force){
  let c=null;try{c=JSON.parse(localStorage.getItem(KEY));}catch{}
- if(c)render(c,false);if(busy||(!force&&c&&c.gridW&&Date.now()-c.at<TTL))return;busy=true;
+ if(c)render(c,false);if(busy||(!force&&c&&c.gridW&&c.qpfIv&&Date.now()-c.at<TTL))return;busy=true;
  try{let fc,err;for(let k=0;k<2&&!fc;k++){try{fc=await getFc();}catch(e){err=e;await new Promise(r=>setTimeout(r,1500));}}
   if(!fc)throw err;localStorage.setItem(KEY,JSON.stringify(fc));render(fc);$('ferr').textContent='';}
  catch(e){$('ferr').textContent='Forecast unavailable ('+e.message+')'+(c?' — showing last saved forecast.':'');if(c)render(c,true);}
  finally{busy=false;}};
-setTimeout(()=>loadForecast(),300);setInterval(()=>loadForecast(),TTL);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadForecast();});
+const TZ='America/New_York';
+const kindOf=ev=>{const e=String(ev||'');if(/warning/i.test(e))return'warn';if(/watch/i.test(e))return'watch';return'adv';};
+const sevRank=k=>k==='warn'?3:k==='watch'?2:1;
+function untilTxt(iso){const t=Date.parse(iso);if(!isFinite(t))return'';
+ const d=new Date(t),dayKey=x=>x.toLocaleString('en-US',{timeZone:TZ,year:'numeric',month:'numeric',day:'numeric'});
+ const hm=d.toLocaleString('en-US',{timeZone:TZ,hour:'numeric',minute:'2-digit'}).replace(':00','');
+ if(dayKey(d)===dayKey(new Date()))return'until '+hm;
+ return'until '+d.toLocaleString('en-US',{timeZone:TZ,weekday:'short'})+' '+hm;}
+function alertWindow(a){return{t0:Date.parse(a.onset||a.effective||a.sent||0)||0,t1:Date.parse(a.ends||a.expires||'')||8e15};}
+function overlaps(a,b){const A=alertWindow(a),B=alertWindow(b);return A.t0<B.t1&&B.t0<A.t1;}
+function dedupeAlerts(list){
+ const sorted=list.slice().sort((a,b)=>sevRank(b.kind)-sevRank(a.kind)||(Date.parse(b.sent)||0)-(Date.parse(a.sent)||0));
+ const keep=[];
+ sorted.forEach(a=>{if(keep.some(k=>k.event===a.event&&overlaps(k,a)))return;keep.push(a);});
+ keep.sort((a,b)=>sevRank(b.kind)-sevRank(a.kind)||(Date.parse(a.onset||a.effective)||0)-(Date.parse(b.onset||b.effective)||0));
+ return keep;}
+function packAlerts(features){
+ const raw=(features||[]).map(f=>{const p=f.properties||f;if(!p||!p.event)return null;
+  if(p.status&&p.status!=='Actual')return null;
+  return{id:p.id||f.id,event:p.event,headline:p.headline||'',description:p.description||'',onset:p.onset,ends:p.ends,expires:p.expires,effective:p.effective,sent:p.sent,kind:kindOf(p.event)};
+ }).filter(Boolean);
+ return dedupeAlerts(raw);}
+function renderAlerts(items){
+ const el=$('alerts');if(!el)return;
+ if(!items||!items.length){el.hidden=true;el.innerHTML='';return;}
+ el.hidden=false;
+ el.innerHTML=items.map(a=>{
+  const until=untilTxt(a.ends||a.expires);
+  const line=`⚠️ ${a.event}${until?' · '+until:''}`;
+  return `<details class="al al-${esc(a.kind)}"><summary>${esc(line)}</summary><div class="albody">${a.headline?`<div class="alh">${esc(a.headline)}</div>`:''}${a.description?`<div class="ald">${esc(a.description)}</div>`:''}</div></details>`;
+ }).join('');}
+async function getAlerts(){
+ const ll=window.STN||DEF;
+ const r=await fetch(`https://api.weather.gov/alerts/active?point=${ll.lat.toFixed(4)},${ll.lon.toFixed(4)}`,{headers:{Accept:'application/geo+json'}});
+ if(!r.ok)throw new Error(r.status+' alerts');
+ const data=await r.json();
+ return packAlerts(data.features||[]);}
+let alertBusy=false;
+window.loadAlerts=async function(force){
+ let c=null;try{c=JSON.parse(localStorage.getItem(AKEY));}catch{}
+ if(c&&Array.isArray(c.items))renderAlerts(c.items);
+ if(alertBusy||(!force&&c&&Date.now()-c.at<TTL))return;alertBusy=true;
+ try{const items=await getAlerts();localStorage.setItem(AKEY,JSON.stringify({at:Date.now(),items}));renderAlerts(items);}
+ catch(e){if(!(c&&c.items&&c.items.length))renderAlerts([]);}
+ finally{alertBusy=false;}};
+setTimeout(()=>{loadForecast();loadAlerts();},300);setInterval(()=>{loadForecast();loadAlerts();},TTL);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){loadForecast();loadAlerts();}});
 })();
