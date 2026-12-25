@@ -45,12 +45,19 @@ async function nowXs(page) {
       const svg = line.ownerSVGElement.getBoundingClientRect();
       return {x: r.x, svgX: svg.x, svgW: svg.width, vb: line.ownerSVGElement.getAttribute('viewBox'), x1: +line.getAttribute('x1')};
     };
+    const readOptional = (sel) => {
+      const line = document.querySelector(sel + ' line.nowline');
+      if (!line) return null;
+      const r = line.getBoundingClientRect();
+      return {x: r.x, x1: +line.getAttribute('x1')};
+    };
     const spans = (id) => [...document.querySelectorAll(id + ' button')].map((b) => ({
       label: b.textContent.trim(), on: b.classList.contains('on'), span: b.dataset.span,
     }));
     return {
       temp: read('#chart'),
       wind: read('#wchart'),
+      precip: readOptional('#pplot'),
       tempSpan: spans('#spant'),
       windSpan: spans('#wspant'),
       range: window.WFAxis.range(),
@@ -71,6 +78,9 @@ async function checkViewport(browser, url, width, height, label) {
     let m = await nowXs(page);
     const dx = Math.abs(m.temp.x - m.wind.x);
     if (dx > 1) throw new Error(label + ' ' + mode + ' after temp toggle: now x delta ' + dx.toFixed(3));
+    if (m.precip && Math.abs(m.temp.x - m.precip.x) > 1) {
+      throw new Error(label + ' ' + mode + ' precip strip now x delta ' + Math.abs(m.temp.x - m.precip.x).toFixed(3));
+    }
     if (m.tempSpan.find((b) => b.on).span !== mode || m.windSpan.find((b) => b.on).span !== mode) {
       throw new Error(label + ' ' + mode + ': toggles not synced after temp click');
     }
@@ -90,6 +100,9 @@ async function checkViewport(browser, url, width, height, label) {
     m = await nowXs(page);
     const dx2 = Math.abs(m.temp.x - m.wind.x);
     if (dx2 > 1) throw new Error(label + ' ' + other + ' after wind toggle: now x delta ' + dx2.toFixed(3));
+    if (m.precip && Math.abs(m.temp.x - m.precip.x) > 1) {
+      throw new Error(label + ' ' + other + ' precip strip now x delta after wind toggle ' + Math.abs(m.temp.x - m.precip.x).toFixed(3));
+    }
     if (m.tempSpan.find((b) => b.on).span !== other || m.windSpan.find((b) => b.on).span !== other) {
       throw new Error(label + ' ' + other + ': toggles not synced after wind click');
     }

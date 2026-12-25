@@ -132,7 +132,7 @@ function syncHourUi(rows){
 let hourRows=[],inspectKey=null,inspectX=null,gesture=null,touchAt=0;
 function tempRows(){return window.WFTempHourRows||[];}
 function hideBadge(crossId,readId){const c=$(crossId),rd=$(readId);if(c)c.hidden=true;if(rd)rd.hidden=true;}
-function hideInspect(){inspectKey=null;inspectX=null;hideBadge('wcross','wread');hideBadge('tcross','tread');}
+function hideInspect(){inspectKey=null;inspectX=null;hideBadge('wcross','wread');hideBadge('tcross','tread');const pc=$('pcross');if(pc)pc.hidden=true;}
 function pickRow(rows,vbX,rg){
  if(!rows||!rows.length)return null;
  rg=rg||range();
@@ -162,6 +162,7 @@ function showShared(t,kind,vbX){
  const trow=rowForHour(tempRows(),t,kind)||pickRow(tempRows(),vbX);
  placeCross('wplot','wcross',vbX,kind);
  placeCross('tplot','tcross',vbX,kind);
+ placeCross('pplot','pcross',vbX,kind);
  showRead('wread',wrow?readoutHtml(wrow):'');
  showRead('tread',trow&&window.WFTempReadoutHtml?WFTempReadoutHtml(trow):'');
 }
@@ -177,7 +178,7 @@ function showAtPlot(plot,clientX){
  if(!plot)return;
  const r=plot.getBoundingClientRect();if(r.width<10)return;
  const rel=Math.min(1,Math.max(0,(clientX-r.left)/r.width)),vbX=rel*W;
- const rows=plot.id==='tplot'?tempRows():hourRows;
+ const rows=plot.id==='tplot'||plot.id==='pplot'?tempRows():hourRows;
  const row=pickRow(rows.length?rows:(hourRows.length?hourRows:tempRows()),vbX);
  if(row)showShared(row.t,row.kind,row.x);
 }
@@ -580,7 +581,7 @@ bindPlotHost($('wchart'));
 bindPlotHost($('chart'));
 document.addEventListener('pointerdown',e=>{
  if(e.pointerType==='mouse')return;
- const plots=[$('wplot'),$('tplot')].filter(Boolean);
+ const plots=[$('wplot'),$('tplot'),$('pplot')].filter(Boolean);
  if(plots.length&&!plots.some(p=>p.contains(e.target)))hideInspect();
 });
 document.addEventListener('click',e=>{
