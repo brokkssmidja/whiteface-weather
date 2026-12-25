@@ -21,6 +21,105 @@ function sumAmt(iv,t0,t1){if(!iv||!iv.length||!(t1>t0))return 0;let s=0;
  for(const x of iv){const a=Math.max(x.t0,t0),b=Math.min(x.t1,t1);if(b>a)s+=x.v*(b-a)/(x.t1-x.t0);}
  return s;}
 window.WFPrecipSum=function(fc,t0,t1){return{rain:sumAmt(fc?.qpfIv,t0,t1),snow:sumAmt(fc?.snowIv,t0,t1),ice:sumAmt(fc?.iceIv,t0,t1)};};
+function fmtRain(inches){if(!(inches>=0.01))return'';return inches.toFixed(2)+'"';}
+function fmtSnow(inches){if(!(inches>=0.05))return'';return (Math.round(inches*10)/10).toFixed(1)+'"';}
+// Snow depth and QPF are different units. Block ratio is snowfall/QPF; leftover
+// liquid is QPF minus snow/ratio so a snowy block does not also paint as rain.
+function splitPrecip(qpf,snow){
+ const q=Math.max(0,+qpf||0),s=Math.max(0,+snow||0);
+ if(!(s>=0.05))return{rain:q,snow:0,ratio:null,qpf:q,snowAmt:s};
+ if(!(q>0))return{rain:0,snow:s,ratio:null,qpf:q,snowAmt:s};
+ const ratio=s/q;
+ return{rain:Math.max(0,q-s/ratio),snow:s,ratio,qpf:q,snowAmt:s};
+}
+window.WFSplitPrecip=splitPrecip;
+function precipHasAmt(p){return p&&((p.rain||0)>=0.01||(p.snow||0)>=0.05);}
+function splitWindow(fc,t0,t1){
+ if(!fc||!(t1>t0))return{rain:0,snow:0,qpf:0,snowAmt:0};
+ const edges=[t0,t1];
+ [...(fc.qpfIv||[]),...(fc.snowIv||[])].forEach(iv=>{
+  if(!iv)return;
+  if(iv.t0>t0&&iv.t0<t1)edges.push(iv.t0);
+  if(iv.t1>t0&&iv.t1<t1)edges.push(iv.t1);
+ });
+ edges.sort((a,b)=>a-b);
+ let rain=0,snow=0,qpf=0,snowAmt=0;
+ for(let i=0;i<edges.length-1;i++){
+  const a=edges[i],b=edges[i+1];if(!(b>a+1))continue;
+  const amt=window.WFPrecipSum(fc,a,b),sp=splitPrecip(amt.rain,amt.snow);
+  rain+=sp.rain;snow+=sp.snow;qpf+=amt.rain;snowAmt+=amt.snow;
+ }
+ return{rain,snow,qpf,snowAmt};
+}
+function precipBins(fc,rg){
+ if(!fc||!rg)return[];
+ // NWS QPF and snowfall arrive as multi-hour blocks. Draw those blocks so a
+ // 6 h snowfall total stays readable; hourly slices would flatten the bars.
+ const edges=[rg.now,rg.t1];
+ [...(fc.qpfIv||[]),...(fc.snowIv||[])].forEach(iv=>{
+  if(!iv||iv.t1<=rg.now||iv.t0>=rg.t1)return;
+  edges.push(Math.max(rg.now,iv.t0),Math.min(rg.t1,iv.t1));
+ });
+ edges.sort((a,b)=>a-b);
+ const out=[];
+ for(let i=0;i<edges.length-1;i++){
+  const a=edges[i],b=edges[i+1];if(!(b>a+1e3))continue;
+  const sp=splitWindow(fc,a,b);
+  out.push({t0:a,t1:b,rain:sp.rain,snow:sp.snow,qpf:sp.qpf,snowAmt:sp.snowAmt});
+ }
+ return out;
+}
+window.WFPrecipBins=precipBins;
+function precipTotals(fc,t0,t1){
+ const sp=splitWindow(fc,t0,t1);
+ return{rain:sp.rain,snow:sp.snow};
+}
+window.WFPrecipTotals=precipTotals;
+function precipTotalsLabel(fc,rg){
+ if(!fc||!rg)return'';
+ const tot=precipTotals(fc,rg.now,rg.t1),bits=[];
+ if(tot.rain>=0.01)bits.push(fmtRain(tot.rain)+' rain');
+ if(tot.snow>=0.05)bits.push(fmtSnow(tot.snow)+' snow');
+ if(!bits.length)return'';
+ return(rg.mode==='48h'?'Next 24 h: ':'8 day: ')+bits.join(' · ');
+}
+window.WFPrecipTotalsLabel=precipTotalsLabel;
+function niceRainMax(v){v=Math.max(0.25,+v||0);const steps=[0.25,0.5,0.75,1,1.5,2,2.5,3,4,5,6,8];for(const s of steps)if(v<=s+1e-9)return s;return Math.ceil(v);}
+function niceSnowMax(v){v=Math.max(2,+v||0);const steps=[2,3,4,6,8,10,12,16,20,24,30,36];for(const s of steps)if(v<=s+1e-9)return s;return Math.ceil(v/2)*2;}
+function precipStripHtml(fc,rg){
+ const A=window.WFAxis;if(!A||!fc||!rg)return'';
+ const bins=precipBins(fc,rg),wet=bins.filter(precipHasAmt);
+ if(!wet.length)return'<p class="pnone">No rain or snow forecast</p>';
+ const W=A.W,L=A.L,R=A.R,Hs=72,Ts=12,Bs=8,yb=Hs-Bs,ph=yb-Ts;
+ const x=t=>A.x(t,rg),xn=x(rg.now);
+ const rainMax=niceRainMax(Math.max(0,...wet.map(b=>b.rain))),snowMax=niceSnowMax(Math.max(0,...wet.map(b=>b.snow)));
+ const yR=v=>yb-Math.max(0,v)/rainMax*ph,yS=v=>yb-Math.max(0,v)/snowMax*ph;
+ let s=`<rect class="plotbox" x="${L}" y="${Ts}" width="${W-L-R}" height="${ph}" fill="none"/>`;
+ s+=`<rect class="pastshade" x="${L}" y="${Ts}" width="${Math.max(0,xn-L).toFixed(1)}" height="${ph}" fill="rgba(255,255,255,0.10)"/>`;
+ s+=`<text x="${L-3}" y="9" fill="#7eb6ea" font-size="8" text-anchor="end">${rainMax>=1?rainMax.toFixed(1):rainMax.toFixed(2)}"</text>`;
+ s+=`<text x="${W-R+3}" y="9" fill="#e8f4ff" font-size="8">${snowMax}"</text>`;
+ s+=`<line x1="${L}" x2="${W-R}" y1="${yb}" y2="${yb}" stroke="#ffffff3a" stroke-width="1"/>`;
+ wet.forEach(b=>{
+  const x0=x(b.t0),x1=x(b.t1),gap=Math.min(1.1,(x1-x0)*0.12),w=Math.max(0.8,x1-x0-gap),left=x0+gap/2;
+  const hasR=b.rain>=0.01,hasS=b.snow>=0.05;
+  if(hasR&&hasS){
+   const hw=Math.max(0.6,(w-0.6)/2);
+   const rh=Math.max(1.2,yb-yR(b.rain)),sh=Math.max(1.2,yb-yS(b.snow));
+   s+=`<rect x="${left.toFixed(1)}" y="${(yb-rh).toFixed(1)}" width="${hw.toFixed(1)}" height="${rh.toFixed(1)}" fill="#2b7bd6"/>`;
+   s+=`<rect x="${(left+hw+0.6).toFixed(1)}" y="${(yb-sh).toFixed(1)}" width="${hw.toFixed(1)}" height="${sh.toFixed(1)}" fill="#e8f4ff"/>`;
+  }else if(hasS){
+   const sh=Math.max(1.2,yb-yS(b.snow));
+   s+=`<rect x="${left.toFixed(1)}" y="${(yb-sh).toFixed(1)}" width="${w.toFixed(1)}" height="${sh.toFixed(1)}" fill="#e8f4ff"/>`;
+  }else if(hasR){
+   const rh=Math.max(1.2,yb-yR(b.rain));
+   s+=`<rect x="${left.toFixed(1)}" y="${(yb-rh).toFixed(1)}" width="${w.toFixed(1)}" height="${rh.toFixed(1)}" fill="#2b7bd6"/>`;
+  }
+ });
+ s+=`<line class="nowline" x1="${xn.toFixed(1)}" x2="${xn.toFixed(1)}" y1="2" y2="${yb}" stroke="#f4f8ff" stroke-width="1.25" stroke-dasharray="3 2.5"/>`;
+ const label=precipTotalsLabel(fc,rg);
+ const aria='Forecast precipitation amounts on the same clock as the temperature chart. Blue bars are rain in inches of water. White bars are snow in inches of snow depth. The dashed line is now.';
+ return `<div class="pamt"><div class="pamthd">${label}</div><div class="wplot" id="pplot"><svg class="axis" viewBox="0 0 ${W} ${Hs}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="${aria}">${s}</svg><div class="wcross" id="pcross" hidden></div></div><div class="lg">Rain, inches of water · Snow, inches of snow</div><details class="phow"><summary>How this works</summary><p>Snow depth comes from NWS's snow-to-liquid ratio (~10:1 typical).</p></details></div>`;
+}
 function amtBit(p){if(!p)return'';
  const snow=p.snow||0,rain=p.qpf||0,ice=p.ice||0,txt=String(p.shortForecast||'').toLowerCase();
  const snowy=snow>=0.1,rainy=rain>=0.01,mixed=snowy&&/rain|shower|drizzle|thunder/.test(txt),bits=[];
@@ -190,9 +289,10 @@ function buildTempRows(fc,rg){
   if(!isFinite(t)||t+HOUR<=rg.now||t>rg.t1+1000||seen.has(key))return;
   seen.add(key);
   const amt=window.WFPrecipSum?WFPrecipSum(fc,t,t+HOUR):{rain:0,snow:0,ice:0};
+  const sp=splitWindow(fc,t,t+HOUR);
   const pop=h.probabilityOfPrecipitation&&h.probabilityOfPrecipitation.value;
   out.push({t,kind:'forecast',tf:h.temperature,pop:pop==null||!isFinite(+pop)?null:+pop,
-   sky:h.sky,rain:amt.rain,snow:amt.snow,ice:amt.ice,shortForecast:h.shortForecast||'',x:A.hourX('forecast',t,rg)});
+   sky:h.sky,rain:sp.rain,snow:sp.snow,ice:amt.ice,shortForecast:h.shortForecast||'',x:A.hourX('forecast',t,rg)});
  });
  (window.WFForecastHours?WFForecastHours(rg.t0,rg.now):[]).forEach(h=>{
   if(h.tf==null||!isFinite(+h.tf)||h.t+HOUR>rg.now)return;
@@ -204,10 +304,9 @@ function buildTempRows(fc,rg){
  return out;
 }
 function amtTxt(row){
- const snow=row.snow||0,rain=row.rain||0,ice=row.ice||0,txt=String(row.shortForecast||'').toLowerCase();
- const snowy=snow>=0.1,rainy=rain>=0.01,mixed=snowy&&/rain|shower|drizzle|thunder/.test(txt),bits=[];
- if(snowy)bits.push(snow.toFixed(1)+'" snow');
- if(rainy&&(!snowy||mixed))bits.push(rain.toFixed(2)+'"');
+ const snow=row.snow||0,rain=row.rain||0,ice=row.ice||0,bits=[];
+ if(snow>=0.05)bits.push('❄️ '+snow.toFixed(1)+'"');
+ if(rain>=0.01)bits.push(fmtRain(rain)+' rain');
  if(ice>0.01)bits.push(ice.toFixed(2)+'" ice');
  return bits.join(' · ');
 }
@@ -237,7 +336,7 @@ function drawChart(fc){const el=$('chart');if(!el||!fc||!window.WFAxis)return;co
  const svg=chart(fc.hourly);
  if(!svg||svg.indexOf('<svg')<0){el.innerHTML=svg||'<div class="nod">No temperature data</div>';window.WFTempHourRows=[];return;}
  window.WFTempHourRows=buildTempRows(fc,rg);
- el.innerHTML=`<div class="wplot" id="tplot">${svg}<div class="wcross" id="tcross" hidden></div></div><div class="wread" id="tread" aria-live="polite" hidden></div>`+legend(fc)+(hint?`<p class="whint">${hint}</p>`:'')+'<p class="whint">Drag sideways or hover for an hour.</p>';
+ el.innerHTML=`<div class="wplot" id="tplot">${svg}<div class="wcross" id="tcross" hidden></div></div>`+precipStripHtml(fc,rg)+`<div class="wread" id="tread" aria-live="polite" hidden></div>`+legend(fc)+(hint?`<p class="whint">${hint}</p>`:'')+'<p class="whint">Drag sideways or hover for an hour.</p>';
  if(window.WFScrub)WFScrub.restore();}
 window.redrawForecastChart=function(){if(lastFc)drawChart(lastFc);};
 function render(fc,stale){lastFc=fc;try{remember(fc);}catch(e){}try{window.renderSummary&&renderSummary(fc);}catch(e){}

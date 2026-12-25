@@ -145,7 +145,33 @@ describe('shared hour scrubber', () => {
     assert.match(html, /27°/);
     assert.match(html, /rain 40%/);
     assert.match(html, /cloud 82%/);
-    assert.match(html, /0\.04"/);
+    assert.match(html, /0\.04" rain/);
+    assert.doesNotMatch(html, /❄️/);
+    const snowy = W.WFTempReadoutHtml({
+      t: Date.UTC(2026, 11, 25, 12),
+      kind: 'forecast',
+      tf: 24.2,
+      pop: 80,
+      sky: 100,
+      rain: 0,
+      snow: 2.9,
+      ice: 0,
+      shortForecast: 'Snow',
+    });
+    assert.match(snowy, /❄️ 2\.9"/);
+    assert.doesNotMatch(snowy, /0\.30" rain/);
+    const mixed = W.WFTempReadoutHtml({
+      t: Date.UTC(2026, 11, 25, 18),
+      kind: 'forecast',
+      tf: 33.1,
+      pop: 70,
+      sky: 90,
+      rain: 0.20,
+      snow: 0,
+      ice: 0,
+      shortForecast: 'Rain Showers',
+    });
+    assert.match(mixed, /0\.20" rain/);
     const measured = W.WFTempReadoutHtml({
       t: Date.UTC(2026, 11, 23, 15),
       kind: 'measured',

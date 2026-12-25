@@ -26,8 +26,8 @@ h2{font-size:1rem;font-weight:600;margin:20px 0 8px;text-align:left;opacity:.9}
 .scalenote{font-size:.72rem;line-height:1.35;opacity:.8;text-align:left;margin:0 2px 8px}
 .tg{display:flex;margin-bottom:6px;border:1px solid #ffffff44;border-radius:14px;overflow:hidden}.tg button{margin:0;padding:3px 10px;font-size:.75rem;border-radius:0;background:transparent;color:#fff}.tg button.on{background:#fff;color:#0b3d5c;font-weight:600}
 #spant button,#wspant button{min-height:32px;padding:5px 12px}
-#chart,#wplot,#tplot{width:100%}
-#chart svg.axis,#wplot svg.axis,#tplot svg.axis{width:100%;max-width:100%;display:block}
+#chart,#wplot,#tplot,#pplot{width:100%}
+#chart svg.axis,#wplot svg.axis,#tplot svg.axis,#pplot svg.axis{width:100%;max-width:100%;display:block}
 .n12s{overflow:hidden}
 .n12x{display:flex;flex-direction:column;gap:3px;margin-top:8px;font-size:.75rem;text-align:left;opacity:.9}.c .n12x span{font-size:.75rem}.n12x b{display:inline;font-size:.75rem;opacity:.85;font-weight:600}
 .wsum{font-size:1.06rem;line-height:1.4;margin:6px 0 4px;padding:9px 12px;border-radius:12px;background:#ffffff14;border-left:4px solid #ffffff44;text-align:left}.wsum.a-frost{border-left-color:#7fd8ff;background:rgba(127,216,255,.10)}.wsum.a-rain,.wsum.a-snow{border-left-color:#2b7bd6;background:rgba(43,123,214,.16)}.wsum.a-snow{border-left-color:#9fd3ff}.wsum.a-yellow{border-left-color:#ffd166;background:rgba(255,214,102,.10)}.wsum.a-orange{border-left-color:#ff9f43;background:rgba(255,159,67,.12)}.wsum.a-red{border-left-color:#ff6b6b;background:rgba(255,90,90,.14)}
@@ -89,6 +89,15 @@ h2{font-size:1rem;font-weight:600;margin:20px 0 8px;text-align:left;opacity:.9}
 .ald{white-space:pre-wrap;opacity:.92}
 .day .amt{color:#9fd3ff;font-size:.74rem;margin-top:2px;font-weight:600}
 .n12amt{font-size:.78rem;text-align:left;margin-top:6px;opacity:.92}
+.pamt{margin-top:8px;text-align:left}
+.pamthd{font-size:.75rem;font-weight:600;opacity:.92;margin:0 2px 3px}
+.pnone{font-size:.78rem;opacity:.75;margin:8px 2px 0}
+.pamt .lg{justify-content:flex-start;margin-top:3px}
+.lg .rb,.lg .sb{width:8px;height:10px;border-radius:1px}
+.lg .rb{background:#2b7bd6}.lg .sb{background:#e8f4ff}
+.phow{font-size:.7rem;opacity:.75;margin:3px 2px 0}
+.phow summary{cursor:pointer}
+.phow p{margin:3px 0 0;line-height:1.35}
 </style></head><body><main>
 <nav class="nav" aria-label="Weather stations"><a class="nv" href="../lp-weather/">Lake Placid</a><i aria-hidden="true">·</i><a class="nv" href="../gabriels-weather/">Gabriels</a><i aria-hidden="true">·</i><span class="nv on" aria-current="page">Whiteface</span><i aria-hidden="true">·</i><a class="nv" href="https://brokkssmidja.github.io/lp-weather/nyc/">NYC</a><i aria-hidden="true">·</i><a class="nv" href="https://brokkssmidja.github.io/lp-weather/webcams/">Webcams</a><i aria-hidden="true">·</i><a class="nv" href="https://brokkssmidja.github.io/whiteface-trails/">Trails</a></nav>
 <h1>Whiteface (Mountain Base) · NYS Mesonet</h1>
@@ -130,4 +139,4 @@ h2{font-size:1rem;font-weight:600;margin:20px 0 8px;text-align:left;opacity:.9}
 <button id="refresh">↻ Refresh</button>
 <div id="time"></div><div id="err"></div>
 <p><a href="https://www.nysmesonet.org/weather/local#network=nysm&stid=wfmb" target="_blank" rel="noopener">Full Mesonet page →</a></p>
-</main><script src="app.js?v=16"></script><script src="wind.js?v=16"></script><script src="rose.js?v=16"></script><script src="next12.js?v=16"></script><script src="summary.js?v=16"></script><script src="summit.js?v=16"></script><script src="forecast.js?v=16"></script></body></html>
+</main><script src="app.js?v=17"></script><script src="wind.js?v=17"></script><script src="rose.js?v=17"></script><script src="next12.js?v=17"></script><script src="summary.js?v=17"></script><script src="summit.js?v=17"></script><script src="forecast.js?v=17"></script></body></html>
