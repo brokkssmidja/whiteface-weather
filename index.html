@@ -91,6 +91,17 @@ h2{font-size:1rem;font-weight:600;margin:20px 0 8px;text-align:left;opacity:.9}
 .n12amt{font-size:.78rem;text-align:left;margin-top:6px;opacity:.92}
 .pamt{margin-top:8px;text-align:left}
 .pamthd{font-size:.75rem;font-weight:600;opacity:.92;margin:0 2px 3px}
+.pamthd.snowy{font-size:1.08rem;font-weight:800;opacity:1;color:#fff;letter-spacing:.01em}
+.pdays{position:relative;height:28px;margin:1px 0 0}
+.pdays.two{height:52px}
+.pdays span{position:absolute;transform:translateX(-50%);text-align:center;line-height:1.05;color:#e8f4ff;white-space:nowrap}
+.pdays b{display:block;font-size:.62rem;font-weight:700;opacity:.8}
+.pdays i{display:block;font-style:normal;font-size:.78rem;font-weight:800}
+.snowban{display:block;width:100%;box-sizing:border-box;margin:0 0 10px;padding:10px 14px 11px;border:1px solid #9fd3ff88;border-radius:14px;background:linear-gradient(180deg,#9fd3ff2e,#ffffff12);color:#fff;text-align:left;cursor:pointer}
+.snowban .sbn{display:block;font-size:2.15rem;font-weight:800;line-height:1.05;letter-spacing:-.02em}
+.snowban .sbw{display:block;margin-top:3px;font-size:.92rem;font-weight:600;opacity:.92}
+.snowban .sbh,.snowban .sbx{display:block;margin-top:2px;font-size:.78rem;font-weight:600;opacity:.82}
+#roset button{padding:3px 8px}
 .pnone{font-size:.78rem;opacity:.75;margin:8px 2px 0}
 .pamt .lg{justify-content:flex-start;margin-top:3px}
 .lg .rb,.lg .sb{width:8px;height:10px;border-radius:1px}
@@ -104,6 +115,7 @@ h2{font-size:1rem;font-weight:600;margin:20px 0 8px;text-align:left;opacity:.9}
 <div id="temp">--°</div><div id="tempc">--°C</div><div id="feels">&nbsp;</div><div id="wbadge" hidden></div>
 <div id="alerts" hidden></div>
 <div id="wsum" class="wsum" hidden></div>
+<button type="button" id="snowban" class="snowban" hidden></button>
 <div class="n12hd"><h2><span id="n12h">Next 12 hours</span> · NWS</h2><div id="n12t" class="tg"><button data-n="6">6h</button><button data-n="12" class="on">12h</button></div></div>
 <div class="c chart"><b>Hourly · forecast vs observed temp, rain, cloud cover &amp; wind</b><div id="n12"><div class="nod">Loading…</div></div></div>
 <h2>Summit right now (4,867 ft)</h2>
@@ -115,7 +127,7 @@ h2{font-size:1rem;font-weight:600;margin:20px 0 8px;text-align:left;opacity:.9}
 <div class="n12hd"><h2>Wind</h2><div id="wspant" class="tg" role="group" aria-label="Chart time span"><button type="button" data-span="48h" aria-pressed="false">48 h</button><button type="button" data-span="week" class="on" aria-pressed="true">8 day</button></div></div>
 <div class="c chart"><b id="windsub">WFMB measured and NWS forecast · mph</b><div id="wchart"><div class="nod">Loading…</div></div><button type="button" id="whourtog" class="htog" hidden aria-expanded="false" aria-controls="whours">Hourly wind</button><div id="whours" class="whours" hidden></div></div>
 <div id="werr" class="werr"></div>
-<div class="n12hd"><h2>Wind rose</h2><div id="roset" class="tg" role="group" aria-label="Wind rose period"><button type="button" data-rose="7" aria-pressed="false">7 day</button><button type="button" data-rose="30" class="on" aria-pressed="true">30 day</button></div></div>
+<div class="n12hd"><h2>Wind rose</h2><div id="roset" class="tg" role="group" aria-label="Wind rose period"><button type="button" data-rose="12" aria-pressed="false">12 h</button><button type="button" data-rose="24" aria-pressed="false">24 h</button><button type="button" data-rose="7" aria-pressed="false">7 day</button><button type="button" data-rose="30" class="on" aria-pressed="true">30 day</button></div></div>
 <div class="c chart"><b id="rosesub">Bars point where the wind comes from · mph</b><div id="rose"><div class="nod">Loading…</div></div></div>
 </div>
 <div id="days" class="days"></div>
@@ -139,4 +151,4 @@ h2{font-size:1rem;font-weight:600;margin:20px 0 8px;text-align:left;opacity:.9}
 <button id="refresh">↻ Refresh</button>
 <div id="time"></div><div id="err"></div>
 <p><a href="https://www.nysmesonet.org/weather/local#network=nysm&stid=wfmb" target="_blank" rel="noopener">Full Mesonet page →</a></p>
-</main><script src="app.js?v=17"></script><script src="wind.js?v=17"></script><script src="rose.js?v=17"></script><script src="next12.js?v=17"></script><script src="summary.js?v=17"></script><script src="summit.js?v=17"></script><script src="forecast.js?v=17"></script></body></html>
+</main><script src="app.js?v=18"></script><script src="wind.js?v=18"></script><script src="rose.js?v=18"></script><script src="next12.js?v=18"></script><script src="summary.js?v=18"></script><script src="summit.js?v=18"></script><script src="forecast.js?v=18"></script></body></html>
