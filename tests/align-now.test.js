@@ -104,6 +104,8 @@ describe('shared chart time axis', () => {
     const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
     assert.match(html, /id="spant"[\s\S]*?>48 h<[\s\S]*?>8 day</);
     assert.match(html, /id="wspant"[\s\S]*?>48 h<[\s\S]*?>8 day</);
+    assert.match(html, /id="roset"[\s\S]*?>12 h<[\s\S]*?>24 h<[\s\S]*?>7 day<[\s\S]*?>30 day</);
+    assert.match(html, /id="snowban"/);
     assert.doesNotMatch(html, />2 day</);
     const forecast = fs.readFileSync(path.join(ROOT, 'forecast.js'), 'utf8');
     const wind = fs.readFileSync(path.join(ROOT, 'wind.js'), 'utf8');

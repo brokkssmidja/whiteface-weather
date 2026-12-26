@@ -105,7 +105,7 @@ describe('forecast precipitation totals', () => {
     assert.ok(Math.abs(tot.rain - 0.40) < 1e-6, 'rain total ' + tot.rain);
     assert.ok(Math.abs(tot.snow - 3.5) < 1e-6, 'snow total ' + tot.snow);
     const label = W.WFPrecipTotalsLabel(fc, rg);
-    assert.equal(label, 'Next 24 h: 0.40" rain · 3.5" snow');
+    assert.equal(label, 'Snow next 24 h: 3.5" · 0.40" rain');
     const bins = W.WFPrecipBins(fc, rg);
     assert.ok(Math.abs(bins.reduce((s, b) => s + b.rain, 0) - 0.40) < 1e-6);
     assert.ok(Math.abs(bins.reduce((s, b) => s + b.snow, 0) - 3.5) < 1e-6);
@@ -124,7 +124,7 @@ describe('forecast precipitation totals', () => {
     const tot = W.WFPrecipTotals(fc, rg.now, rg.t1);
     assert.ok(tot.rain < 1e-9);
     assert.ok(Math.abs(tot.snow - 6.0) < 1e-6);
-    assert.equal(W.WFPrecipTotalsLabel(fc, rg), '8 day: 6.0" snow');
+    assert.equal(W.WFPrecipTotalsLabel(fc, rg), 'Snow next 8 days: 6"');
   });
 
   it('draws one bin per NWS amount block in both 48 h and 8 day views', () => {
