@@ -451,7 +451,7 @@ function chart(hr){
   s+=pill(xx-3,base,lab,'#5ff2ff',9,'end');
  }
  s+=A.front(rg);
- const aria='Temperature, rain and cloud on a shared clock from 24 hours ago through the NWS forecast. Cyan is measured at Whiteface Mountain Base. Gold is the forecast, including earlier hours kept on this device. The dashed line is now. Drag sideways or hover for an hour.';
+ const aria='Temperature, precip and cloud on a shared clock from 24 hours ago through the NWS forecast. Cyan is measured at Whiteface Mountain Base. Gold is the forecast, including earlier hours kept on this device. The dashed line is now. Drag sideways or hover for an hour.';
  return `<svg class="axis" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="${aria}"><defs><linearGradient id="tgf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd16655"/><stop offset="1" stop-color="#ffd16600"/></linearGradient><linearGradient id="tgm" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ff2ff40"/><stop offset="1" stop-color="#5ff2ff00"/></linearGradient></defs>${s}</svg>`;}
 const HOUR=36e5,TZL='America/New_York';
 const hhOf=t=>+new Date(t).toLocaleString('en-US',{timeZone:TZL,hour:'numeric',hour12:false})%24;
@@ -498,12 +498,26 @@ function amtTxt(row){
  if(ice>0.01)bits.push(ice.toFixed(2)+'" ice');
  return bits.join(' · ');
 }
+// PoP is not always rain. snow and rain are inches for this hour; tf is °F.
+function precipWord(row){
+ const snow=Math.max(0,+row?.snow||0),rain=Math.max(0,+row?.rain||0);
+ const raw=row?(row.tf!=null?row.tf:row.temperature):null;
+ const tf=raw!=null&&isFinite(+raw)?+raw:null;
+ const txt=String(row?.shortForecast||'').toLowerCase();
+ const mixTxt=/sleet|freezing rain|wintry mix/.test(txt)||(/rain/.test(txt)&&/snow/.test(txt));
+ if((snow>0&&rain>0)||mixTxt)return'mix';
+ const snowTxt=/snow|flurr|blizzard/.test(txt);
+ const liquidOnly=/rain|shower|drizzle|thunder/.test(txt)&&!/sleet|freezing|wintry|snow|flurr|blizzard/.test(txt);
+ if(snow>0||snowTxt||(tf!=null&&tf<=32&&!liquidOnly))return'snow';
+ return'rain';
+}
+window.WFPrecipWord=precipWord;
 function tempReadoutHtml(row){
  if(!row)return '';
  const tf=row.tf!=null&&isFinite(+row.tf)?Math.round(+row.tf)+'°':'--';
  let bits=`<span>${tf}</span>`;
  if(row.kind==='forecast'){
-  if(row.pop!=null&&isFinite(+row.pop))bits+=`<span>·</span><span>rain ${Math.round(+row.pop)}%</span>`;
+  if(row.pop!=null&&isFinite(+row.pop))bits+=`<span>·</span><span>${precipWord(row)} ${Math.round(+row.pop)}%</span>`;
   if(row.sky!=null&&isFinite(+row.sky))bits+=`<span>·</span><span>cloud ${Math.round(+row.sky)}%</span>`;
   const amt=amtTxt(row);if(amt)bits+=`<span>·</span><span>${amt}</span>`;
  }
@@ -512,7 +526,7 @@ function tempReadoutHtml(row){
 window.WFTempReadoutHtml=tempReadoutHtml;
 window.WFBuildTempRows=buildTempRows;
 function legend(fc){const obs=(window.WFTempObs||[]).length;
- return `<div class="lg">${obs?'<span><i class="ob"></i>Measured °F</span>':''}<span><i class="tp"></i>Forecast °F</span><span><i class="fz"></i>Freezing</span><span><i class="rn"></i>Rain %</span>${fc.hasSky?'<span><i class="cd"></i>Cloud %</span>':''}</div>`;}
+ return `<div class="lg">${obs?'<span><i class="ob"></i>Measured °F</span>':''}<span><i class="tp"></i>Forecast °F</span><span><i class="fz"></i>Freezing</span><span><i class="rn"></i>Precip %</span>${fc.hasSky?'<span><i class="cd"></i>Cloud %</span>':''}</div>`;}
 function tempHint(rg){
  const hours=window.WFForecastHours?WFForecastHours(rg.t0,rg.now):[],obs=window.WFTempObs||[],errs=[];
  hours.forEach(h=>{if(h.tf==null||!isFinite(+h.tf)||h.t+36e5>rg.now)return;

@@ -159,8 +159,23 @@ describe('shared hour scrubber', () => {
       ice: 0,
       shortForecast: 'Snow',
     });
+    assert.match(snowy, /snow 80%/);
+    assert.doesNotMatch(snowy, /rain /);
     assert.match(snowy, /❄️ 0\.8" this hour · 9\.4" so far/);
     assert.doesNotMatch(snowy, /0\.30" rain/);
+    const freezing = W.WFTempReadoutHtml({
+      t: Date.UTC(2026, 11, 28, 17),
+      kind: 'forecast',
+      tf: 27,
+      pop: 96,
+      sky: 100,
+      rain: 0,
+      snow: 0.4,
+      shortForecast: 'Snow',
+    });
+    assert.match(freezing, /27°/);
+    assert.match(freezing, /snow 96%/);
+    assert.doesNotMatch(freezing, /rain /);
     const mixed = W.WFTempReadoutHtml({
       t: Date.UTC(2026, 11, 25, 18),
       kind: 'forecast',
