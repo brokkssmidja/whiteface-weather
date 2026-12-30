@@ -517,7 +517,7 @@ async function measured(){
  try{
   const start=new Date(Date.now()-25*HOUR).toISOString().replace('Z','');
   const r=await fetch('https://api.nysmesonet.org/data/dynserv/timeseries2',{method:'POST',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({dataset:'nysm',variables:['wspd_sonic','wmax_sonic','wdir_sonic','tair'],start,end:'latest',stations:['wfmb']})});
+   body:JSON.stringify({dataset:'nysm',variables:['wspd_sonic','wmax_sonic','wdir_sonic','tair','snow_depth'],start,end:'latest',stations:['wfmb']})});
   if(!r.ok)throw new Error('HTTP '+r.status);
   const j=(await r.json()).response,tm=j.coords.time.data,dv=j.data_vars;
   const get=(k,i)=>{const v=dv[k]?.data?.[0]?.[i];if(v==null)return null;const sc=dv[k].attrs?.scale_factor??1;return v*sc;};
@@ -526,6 +526,9 @@ async function measured(){
    return {t:stamp(t),s:sp==null?null:MS(sp),g:g==null?null:MS(g),d,tf:c==null?null:c*9/5+32};});
   // same 2 m tair series the Next 12 chart already uses, over the 24 h this request covers
   window.WFTempObs=tm.map((t,i)=>{const c=get('tair',i);return {t:stamp(t),v:c==null?null:c*9/5+32};}).filter(o=>ok(o.v));
+  // snow_depth is meters after scale_factor (typically 0.01). Keep history in memory only.
+  window.WFSnowDepthObs=tm.map((t,i)=>{const m=get('snow_depth',i);return {t:stamp(t),v:m==null||!isFinite(m)||m<0?null:m/0.0254};}).filter(o=>ok(o.v));
+  if(window.WFSnowDepthNow==null&&window.WFSnowDepthObs.length)window.WFSnowDepthNow=window.WFSnowDepthObs[window.WFSnowDepthObs.length-1].v;
   obsError='';
  }catch(e){obsError='Measured wind unavailable ('+e.message+')';}
  syncNow();drawWind();window.redrawForecastChart&&window.redrawForecastChart();
