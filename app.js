@@ -54,7 +54,11 @@ async function load(){
     $('pres').textContent=`${r(INHG(p.PRES),2)} / ${r(INHG(slp(p.PRES,p.ELEV,p.TAIR)),2)} in`;
     $('p1').textContent=`${r(IN(p.PRECIP6H),2)} / ${r(IN(p.PRECIP1D),2)} in`;
     $('p2').textContent=`${r(IN(p.PRECIP3D),2)} / ${r(IN(p.PRECIP7D),2)} in`;
-    $('snow').textContent=p.SNOW_DEPTH==null?'n/a':r(p.SNOW_DEPTH/2.54,1)+' in';
+    // GeoJSON SNOW_DEPTH is meters (0.46 m ≈ 18.1 in). Keep the latest reading in memory only.
+    const snowIn=p.SNOW_DEPTH==null||!isFinite(+p.SNOW_DEPTH)||+p.SNOW_DEPTH<0?null:+p.SNOW_DEPTH/0.0254;
+    window.WFSnowDepthNow=snowIn;
+    $('snow').textContent=snowIn==null?'n/a':r(snowIn,1)+' in';
+    window.redrawForecastChart&&redrawForecastChart();
     $('elev').textContent=r(p.ELEV*3.28084)+' ft';
     groundSky(p,tf,mph);
     $('time').textContent='Observed '+new Date(p.TIME).toLocaleString('en-US',{timeZone:'America/New_York',weekday:'short',hour:'numeric',minute:'2-digit',month:'short',day:'numeric'})+' ET';
